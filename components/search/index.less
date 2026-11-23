@@ -302,16 +302,20 @@
 
 						.newbie-search-input-container {
 							position: relative;
+							box-sizing: border-box;
 							background: var(--newbie-color-bg-container, #fff);
 							// 顶部两角与条件条严丝合缝，只保留底部圆角
 							border-radius: 0 0 var(--newbie-radius, 8px) var(--newbie-radius, 8px);
 							width: 100%;
-							height: var(--newbie-search-control-height);
+							min-height: var(--newbie-search-control-height);
 							z-index: 2;
 							padding: 0;
 							opacity: 0;
 							transform: translateY(4px);
+						}
 
+						// 内置控件直接贴合条件条，不加外框；排除自定义渲染弹层，避免污染业务面板内部控件
+						&:not(.is-custom) .newbie-search-input-container {
 							.ant-input,
 							.ant-input-affix-wrapper,
 							.ant-select,
@@ -330,15 +334,15 @@
 									var(--newbie-radius, 8px);
 							}
 
-							// 输入框高度与 mask 的 32px 一致，不再被容器 padding 撑大
-							.ant-input-affix-wrapper,
+							// 单行输入框高度与 mask 的 32px 一致；排除多行 TextArea（同样带 .ant-input-affix-wrapper）
+							.ant-input-affix-wrapper:not(.ant-input-textarea-affix-wrapper),
 							.ant-select-selector,
 							.ant-picker,
 							.ant-picker-range {
 								height: var(--newbie-search-control-height);
 							}
 
-							.ant-input-affix-wrapper {
+							.ant-input-affix-wrapper:not(.ant-input-textarea-affix-wrapper) {
 								align-items: center;
 								padding-block: 0;
 
@@ -354,6 +358,20 @@
 									flex: 1;
 									min-width: 0;
 								}
+							}
+						}
+
+						// 自定义渲染（customRender / 具名插槽）：可能为多行复合表单，
+						// 允许宽度随内容撑开并保留卡片外框与内边距，条件条通过 left/right 自动与面板等宽
+						&.is-custom {
+							right: auto;
+							min-width: 100%;
+
+							.newbie-search-input-container {
+								width: auto;
+								padding: 12px;
+								border: 1px solid var(--newbie-color-border, #ddd);
+								border-top: 1px solid var(--newbie-color-split, rgba(5, 5, 5, 0.06));
 							}
 						}
 					}

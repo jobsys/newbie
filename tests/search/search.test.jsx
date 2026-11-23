@@ -285,6 +285,56 @@ describe("NewbieSearch 回归", () => {
 
 		wrapper.unmount();
 	});
+
+	it("customRender 或具名插槽弹层带 is-custom 标记，普通搜索项不带", async () => {
+		const wrapper = mount(NewbieSearch, {
+			props: {
+				filterableColumns: [
+					{ key: "normal", title: "普通项", type: "input" },
+					{
+						key: "custom",
+						title: "自定义项",
+						customRender: () => ({
+							Component: () => <div class="custom-panel">内容</div>,
+							displayValue: null,
+						}),
+					},
+					{ key: "slotted", title: "插槽项" },
+				],
+			},
+			slots: {
+				slotted: () => <div class="slotted-panel">插槽内容</div>,
+			},
+		});
+		await nextTick();
+
+		const masks = wrapper.findAll(".newbie-search-mask");
+		expect(masks.length).toBe(3);
+
+		await masks[0].trigger("click");
+		await nextTick();
+		expect(wrapper.findAll(".newbie-search-popup-panel")[0].classes()).not.toContain(
+			"is-custom"
+		);
+
+		await masks[1].trigger("click");
+		await nextTick();
+		const customPanel = wrapper
+			.findAll(".newbie-search-popup-panel")
+			.find(panel => panel.find(".custom-panel").exists());
+		expect(customPanel?.exists()).toBe(true);
+		expect(customPanel?.classes()).toContain("is-custom");
+
+		await masks[2].trigger("click");
+		await nextTick();
+		const slottedPanel = wrapper
+			.findAll(".newbie-search-popup-panel")
+			.find(panel => panel.find(".slotted-panel").exists());
+		expect(slottedPanel?.exists()).toBe(true);
+		expect(slottedPanel?.classes()).toContain("is-custom");
+
+		wrapper.unmount();
+	});
 });
 
 const findOption = (wrapper, label) =>

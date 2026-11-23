@@ -53,6 +53,7 @@ const render = (item, queryForm, itemState, context) => {
 		field.Component = slots[item.key]({ item, queryForm, context });
 	}
 
+	const isCustom = Boolean(item.customRender || slots[item.key]);
 	const { conditions = [], Component, displayValue = "", onComponentOpen = null, collectItem } = field;
 
 	// collectItem 由渲染函数提供，存放在搜索项状态上，保持配置对象为纯数据
@@ -171,7 +172,10 @@ const render = (item, queryForm, itemState, context) => {
 				</div>
 				<Transition css={false} onEnter={animations.onEnter}>
 					{itemState.showPanel ? (
-						<div class={"newbie-search-popup-panel"} ref={panelRef}>
+						<div
+							class={`newbie-search-popup-panel${isCustom ? " is-custom" : ""}`}
+							ref={panelRef}
+						>
 							<div class={"newbie-search-condition"}>
 								<span class={"newbie-search-condition-title"}>
 									{useT("common.search")}{" "}
