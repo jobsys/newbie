@@ -190,6 +190,25 @@ NewbieProvider 的 config[命名空间]
 | fetcher      | object  | `{ loading: false }` | 请求状态控制器，深合并                 |
 | buttonProps  | object  | `{}`                | 原生 Button 配置，深合并                |
 
+### survey（`NewbieSurvey`）
+
+| 配置项             | 类型               | 默认值    | 说明                                               |
+| ------------------ | ------------------ | --------- | -------------------------------------------------- |
+| showProgress       | boolean            | `true`    | 是否显示顶部进度条                                 |
+| showStepIndicator  | boolean            | `true`    | 是否显示页码指示                                   |
+| showSteps          | boolean            | `true`    | 多章节时是否显示步骤导航条                         |
+| startButtonText    | string             | `""`      | 开场页开始按钮文案（空串时使用内置 i18n 文案）     |
+| prevButtonText     | string             | `""`      | 上一页按钮文案（空串时使用内置 i18n 文案）         |
+| nextButtonText     | string             | `""`      | 下一页按钮文案（空串时使用内置 i18n 文案）         |
+| submitButtonText   | string             | `""`      | 提交问卷按钮文案（空串时使用内置 i18n 文案）       |
+| finishTitle        | string             | `""`      | 结束页标题（空串时使用内置 i18n 文案）             |
+| finishDescription  | string             | `""`      | 结束页描述（空串时使用内置 i18n 文案）             |
+| submitMode         | string             | `"final"` | 提交模式，`final` 整卷提交，`chapter` 逐章提交     |
+| showQuestionNumber | boolean            | `false`   | 是否自动为题目标题添加全局序号                     |
+| finishButtonText   | string             | `""`      | 结束页完成按钮文案（空串时使用内置 i18n 文案）     |
+| cardWrapper        | boolean            | `true`    | 是否使用卡片容器包裹                               |
+| maxWidth           | number \| string   | `840`     | 容器最大宽度，数字按 px 处理                       |
+
 > `modal.visible`、`address.value`、`address.dataSource`、`password.value` 这类受控状态与数据参数也写在 `config.js` 里（保证默认值只有一个来源），但**不建议**用 Provider 全局覆盖——它们会对所有实例同时生效。
 
 ## 初始化示例

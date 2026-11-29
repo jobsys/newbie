@@ -22,18 +22,19 @@ const EMPTY_RULES = [];
 // 注意：直接原地修改 rules 数组内容不会命中缓存，需要替换数组引用。
 const compiledRulesCache = new WeakMap();
 
-// 只有 required、没有自定义 rules 时，按提示文案复用同一个数组引用，避免每次渲染新数组
+// 只有 required、没有自定义 rules 时，按规则序列化键复用同一个数组引用，避免每次渲染新数组
 const requiredRulesCache = new Map();
 
 /**
- * @param {String} message
+ * @param {Object} rule
  * @return {Array} 稳定的必填规则数组
  */
-const getRequiredRules = message => {
-	let rules = requiredRulesCache.get(message);
+const getRequiredRules = rule => {
+	const cacheKey = JSON.stringify(rule);
+	let rules = requiredRulesCache.get(cacheKey);
 	if (!rules) {
-		rules = [{ required: true, message }];
-		requiredRulesCache.set(message, rules);
+		rules = [{ ...rule }];
+		requiredRulesCache.set(cacheKey, rules);
 	}
 	return rules;
 };
@@ -103,11 +104,6 @@ const render = (item, submitForm, { props, slots, formState, uploaderProvider = 
 
 	// 处理 required
 	const isRequired = isFunction(item.required) ? item.required(submitForm) : item.required;
-
-	// 规则按配置对象身份缓存，未提供自定义规则时复用稳定引用
-	const rules =
-		compileRules(item.rules, isRequired) ||
-		(isRequired ? getRequiredRules(requiredRule.message) : EMPTY_RULES);
 
 	// 渲染期只读：type / readonly / disabled / placeholder 等派生值写到局部副本，
 	// 不回写调用方传入的表单项配置（与 F-004 同一约定）
@@ -243,8 +239,9 @@ const render = (item, submitForm, { props, slots, formState, uploaderProvider = 
 				renderItem = Fields.createMatrixRadio(item, submitForm);
 				requiredRule.type = "object";
 				requiredRule.message = item.requiredMessage || placeholder(item, "select");
+				const matrixRows = isFunction(item.rows) ? item.rows(submitForm) : item.rows || [];
 				const fields = {};
-				item.rows.forEach(row => {
+				matrixRows.forEach(row => {
 					fields[row] = {
 						required: true,
 						message: t("form.please-select", { title: row }),
@@ -257,8 +254,9 @@ const render = (item, submitForm, { props, slots, formState, uploaderProvider = 
 				renderItem = Fields.createMatrixCheckbox(item, submitForm);
 				requiredRule.type = "object";
 				requiredRule.message = item.requiredMessage || placeholder(item, "select");
+				const matrixRows = isFunction(item.rows) ? item.rows(submitForm) : item.rows || [];
 				const fields = {};
-				item.rows.forEach(row => {
+				matrixRows.forEach(row => {
 					fields[row] = {
 						required: true,
 						type: "array",
@@ -272,8 +270,9 @@ const render = (item, submitForm, { props, slots, formState, uploaderProvider = 
 				renderItem = Fields.createMatrixScale(item, submitForm);
 				requiredRule.type = "object";
 				requiredRule.message = item.requiredMessage || placeholder(item, "select");
+				const matrixRows = isFunction(item.rows) ? item.rows(submitForm) : item.rows || [];
 				const fields = {};
-				item.rows.forEach(row => {
+				matrixRows.forEach(row => {
 					fields[row] = {
 						type: "number",
 						required: true,
@@ -310,6 +309,11 @@ const render = (item, submitForm, { props, slots, formState, uploaderProvider = 
 				break;
 		}
 	}
+
+	// 规则按配置对象身份缓存，未提供自定义规则时复用稳定引用（需在 switch 补全 requiredRule 后生成）
+	const rules =
+		compileRules(item.rules, isRequired) ||
+		(isRequired ? getRequiredRules(requiredRule) : EMPTY_RULES);
 
 	// FormItem props
 	let itemProps = {

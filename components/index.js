@@ -16,3 +16,4 @@ export * from "./uploader";
 export * from "./form-designer";
 export * from "./copy";
 export * from "./signature-pad";
+export * from "./survey";

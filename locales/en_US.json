@@ -265,5 +265,18 @@
 	},
 	"signature-pad": {
 		"agreement": "Please check the agreement"
+	},
+	"survey": {
+		"start-button": "Start",
+		"prev-button": "Previous",
+		"next-button": "Next",
+		"submit-button": "Submit",
+		"finish-title": "Submitted",
+		"finish-description": "Thank you for participating!",
+		"finish-button": "Done",
+		"step-indicator": "Page {current} / {total}",
+		"chapter-default": "Chapter {index}",
+		"validate-error": "Please check the required fields on this page",
+		"submit-error": "Submission failed, please try again"
 	}
 }

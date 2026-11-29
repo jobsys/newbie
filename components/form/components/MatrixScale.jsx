@@ -12,7 +12,7 @@ import { useT } from "../../../hooks/index.js";
 const render = (item, submitForm) => {
   let rows = isFunction(item.rows) ? item.rows(submitForm) : cloneDeep(item.rows);
 
-  const level = item.defaultProps?.level || 5;
+  const level = item.defaultProps?.level ?? item.level ?? 5;
 
   let options = isFunction(item.options) ? item.options(submitForm) : item.options || [];
 

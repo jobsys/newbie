@@ -722,8 +722,15 @@ export default defineComponent({
 			return !isEqual(submitForm, state.submitFormBackup);
 		};
 
+		const validate = (...args) =>
+			editorRef.value?.validate ? editorRef.value.validate(...args) : Promise.resolve();
+
+		const clearValidate = (...args) => editorRef.value?.clearValidate?.(...args);
+
 		expose({
 			submit: onSubmit,
+			validate,
+			clearValidate,
 			getForm: getFormStandalone,
 			getFormStandalone,
 			getFormRealtime,
