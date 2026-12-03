@@ -280,4 +280,67 @@ describe("NewbieSearch 状态分段筛选", () => {
 		});
 		second.unmount();
 	});
+
+	it("默认以全圆角胶囊渲染，并支持 inputProps.shape 覆盖", async () => {
+		const roundWrapper = mountSearch({
+			statusFilter: {
+				key: "status",
+				options: statusOptions,
+			},
+		});
+		await nextTick();
+
+		expect(roundWrapper.find(".newbie-search-status-track.is-round").exists()).toBe(true);
+		expect(roundWrapper.find(".ant-segmented-shape-round").exists()).toBe(true);
+		roundWrapper.unmount();
+
+		const defaultWrapper = mountSearch({
+			statusFilter: {
+				key: "status",
+				options: statusOptions,
+				inputProps: { shape: "default" },
+			},
+		});
+		await nextTick();
+
+		expect(defaultWrapper.find(".newbie-search-status-track.is-round").exists()).toBe(false);
+		expect(defaultWrapper.find(".ant-segmented-shape-round").exists()).toBe(false);
+		defaultWrapper.unmount();
+	});
+
+	it("非 touch 指针悬停显示滑动胶囊，移出时隐藏且 touch 不触发", async () => {
+		const wrapper = mountSearch({
+			statusFilter: {
+				key: "status",
+				options: statusOptions,
+			},
+		});
+		await nextTick();
+
+		const track = wrapper.find(".newbie-search-status-track");
+		const hoverPill = wrapper.find(".newbie-search-status-hover");
+		const items = wrapper.findAll(".ant-segmented-item");
+		expect(items.length).toBeGreaterThanOrEqual(2);
+		expect(hoverPill.classes()).not.toContain("is-visible");
+
+		// touch 指针不触发悬停胶囊
+		const touchEvent = new Event("pointerover", { bubbles: true });
+		Object.defineProperty(touchEvent, "pointerType", { value: "touch" });
+		items[1].element.dispatchEvent(touchEvent);
+		await nextTick();
+		expect(hoverPill.classes()).not.toContain("is-visible");
+
+		// mouse 指针悬停显示，移出隐藏
+		const mouseEvent = new Event("pointerover", { bubbles: true });
+		Object.defineProperty(mouseEvent, "pointerType", { value: "mouse" });
+		items[1].element.dispatchEvent(mouseEvent);
+		await nextTick();
+		expect(hoverPill.classes()).toContain("is-visible");
+
+		await track.trigger("pointerleave");
+		await nextTick();
+		expect(hoverPill.classes()).not.toContain("is-visible");
+
+		wrapper.unmount();
+	});
 });

@@ -198,6 +198,7 @@ export default defineComponent({
 
 		const formWrapperRef = ref();
 		const statusRef = ref();
+		const statusTrackRef = ref(null);
 
 		/********** 自适应列布局 **********/
 
@@ -284,6 +285,63 @@ export default defineComponent({
 			return isArray(value) ? value[0] : value;
 		});
 
+		const statusShape = computed(() => statusConfig.value?.inputProps?.shape || "round");
+
+		const statusHover = reactive({
+			left: 0,
+			top: 0,
+			width: 0,
+			height: 0,
+			visible: false,
+			animated: false,
+		});
+
+		const showStatusHoverForTarget = target => {
+			const wrap = statusTrackRef.value;
+			if (!wrap || typeof Element === "undefined" || !(target instanceof Element)) return;
+			const item = target.closest(".ant-segmented-item:not(.ant-segmented-item-disabled)");
+			if (!item || !wrap.contains(item)) return;
+
+			const wrapBox = wrap.getBoundingClientRect();
+			const itemBox = item.getBoundingClientRect();
+			const left = itemBox.left - wrapBox.left;
+			const top = itemBox.top - wrapBox.top;
+
+			if (!statusHover.visible) {
+				statusHover.animated = false;
+				statusHover.left = left;
+				statusHover.top = top;
+				statusHover.width = itemBox.width;
+				statusHover.height = itemBox.height;
+				statusHover.visible = true;
+				return;
+			}
+
+			statusHover.animated = true;
+			statusHover.left = left;
+			statusHover.top = top;
+			statusHover.width = itemBox.width;
+			statusHover.height = itemBox.height;
+		};
+
+		const hideStatusHover = () => {
+			statusHover.visible = false;
+		};
+
+		const onStatusPointerOver = event => {
+			if (event.pointerType === "touch") return;
+			showStatusHoverForTarget(event.target);
+		};
+
+		const onStatusFocusIn = event => {
+			showStatusHoverForTarget(event.target);
+		};
+
+		const onStatusFocusOut = event => {
+			if (event.relatedTarget && statusTrackRef.value?.contains(event.relatedTarget)) return;
+			hideStatusHover();
+		};
+
 		// 状态栏未配置 span 时按内容宽度折算成整列：宁可多占一整列，也不让后面的
 		// 搜索项从半列处开始，破坏网格的列对齐
 		const statusAutoSpan = ref(STATUS_MIN_SPAN);
@@ -293,7 +351,9 @@ export default defineComponent({
 			const wrapper = formWrapperRef.value;
 			if (!root || !wrapper) return;
 
-			const segmented = root.querySelector(".ant-segmented");
+			const segmented =
+				root.querySelector(".newbie-search-status-track") ||
+				root.querySelector(".ant-segmented");
 			const width = segmented?.getBoundingClientRect?.().width || segmented?.scrollWidth || 0;
 			const containerWidth = wrapper.getBoundingClientRect?.().width || 0;
 			if (width <= 0 || containerWidth <= 0) return;
@@ -1087,6 +1147,8 @@ export default defineComponent({
 			const config = statusConfig.value;
 			if (!config || !statusOptions.value.length) return null;
 
+			const isRound = statusShape.value === "round";
+
 			return (
 				<div
 					class={`newbie-search-status${state.statusCountsLoading ? " is-loading" : ""}`}
@@ -1095,13 +1157,32 @@ export default defineComponent({
 					role={"group"}
 					aria-label={config.title}
 				>
-					<Segmented
-						{...config.inputProps}
-						value={statusValue.value}
-						options={statusOptions.value}
-						onChange={onStatusChange}
-						labelRender={renderStatusLabel}
-					/>
+					<div
+						ref={statusTrackRef}
+						class={`newbie-search-status-track${isRound ? " is-round" : ""}`}
+						onPointerover={onStatusPointerOver}
+						onPointerleave={hideStatusHover}
+						onFocusin={onStatusFocusIn}
+						onFocusout={onStatusFocusOut}
+					>
+						<div
+							aria-hidden={"true"}
+							class={`newbie-search-status-hover${isRound ? " is-round" : ""}${statusHover.visible ? " is-visible" : ""}${statusHover.animated ? " is-animated" : ""}`}
+							style={{
+								width: `${statusHover.width}px`,
+								height: `${statusHover.height}px`,
+								transform: `translate3d(${statusHover.left}px, ${statusHover.top}px, 0)`,
+							}}
+						/>
+						<Segmented
+							shape={statusShape.value}
+							{...config.inputProps}
+							value={statusValue.value}
+							options={statusOptions.value}
+							onChange={onStatusChange}
+							labelRender={renderStatusLabel}
+						/>
+					</div>
 				</div>
 			);
 		};
