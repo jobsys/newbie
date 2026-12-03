@@ -265,5 +265,18 @@
 	},
 	"signature-pad": {
 		"agreement": "请先同意协议"
+	},
+	"survey": {
+		"start-button": "开始填写",
+		"prev-button": "上一页",
+		"next-button": "下一页",
+		"submit-button": "提交问卷",
+		"finish-title": "提交成功",
+		"finish-description": "感谢您的参与！",
+		"finish-button": "完成",
+		"step-indicator": "第 {current} / {total} 页",
+		"chapter-default": "第 {index} 章",
+		"validate-error": "请检查当前页必填项",
+		"submit-error": "提交失败，请重试"
 	}
 }

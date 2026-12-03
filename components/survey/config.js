@@ -1,0 +1,16 @@
+export const surveyDefaults = {
+	showProgress: true,
+	showStepIndicator: true,
+	showSteps: true,
+	startButtonText: "",
+	prevButtonText: "",
+	nextButtonText: "",
+	submitButtonText: "",
+	finishTitle: "",
+	finishDescription: "",
+	submitMode: "final",
+	showQuestionNumber: false,
+	finishButtonText: "",
+	cardWrapper: true,
+	maxWidth: 840,
+};

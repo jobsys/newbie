@@ -11,6 +11,7 @@ import password from "./pages/password.js";
 import provider from "./pages/provider.js";
 import search from "./pages/search.js";
 import signaturePad from "./pages/signature-pad.js";
+import survey from "./pages/survey.js";
 import table from "./pages/table.js";
 import theme from "./pages/theme.js";
 import uploader from "./pages/uploader.js";
@@ -28,7 +29,7 @@ export const categories = [
 		key: "data-entry",
 		title: "数据录入",
 		description: "表单、搜索与各类数据录入控件。",
-		pages: [form, formDesigner, search, address, uploader, editor, password, signaturePad],
+		pages: [form, formDesigner, survey, search, address, uploader, editor, password, signaturePad],
 	},
 	{
 		key: "data-display",
