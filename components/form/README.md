@@ -218,6 +218,10 @@ const form = [
 | init | 初始化值，参数为 { submitForm, value } | `Function` | - |
 | beforeSubmit | 字段级提交前处理，返回新值 | `Function` | - |
 | match | 根据表单数据返回合并后的配置 | `(form) => object` | - |
+| dependsOn | 依赖的父字段 key（支持点号路径），变更时触发 loadOptions（适用于 select / tree-select / cascade） | `string` \| `string[]` | - |
+| loadOptions | 依赖就绪时异步拉取选项，参数为 `(deps, { submitForm, signal })`（适用于 select / tree-select / cascade） | `Function` | - |
+| clearOnDependencyChange | 用户修改依赖字段时是否自动清空当前值 | `boolean` | `true` |
+| disableWhenDependencyEmpty | 任一依赖字段为空时是否自动禁用（需配合 loadOptions 使用） | `boolean` | `false` |
 | formula | computed 字段使用的公式 | `string` | - |
 | columnIndex | 所在列，数组表示跨列 | `number` \| `number[]` \| `fixed` | `0` |
 | rowSpan | 多列布局下占用的行数 | `number` | `1` |

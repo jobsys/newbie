@@ -141,12 +141,16 @@ const render = (item, submitForm, itemState, context) => {
             // 如果需要对单元格进行定制化渲染，可以在表单项的 cellProps 中使用 customRender 函数进行渲染
             // column.item 为该单元格对应的表单项配置
             if (column.item?.type === "select") {
-              let options = isFunction(column.item?.options)
-                ? column.item.options({
-                    submitForm,
-                    record,
-                  })
-                : column.item.options;
+              let options =
+                (isFunction(column.item?.options)
+                  ? column.item.options({
+                      submitForm,
+                      record,
+                    })
+                  : column.item.options) || [];
+              if (!options.length) {
+                return <span>{record[column.item.key] ?? ""}</span>;
+              }
               options = options.map(op =>
                 isString(op) || isNumber(op) ? { value: op, label: op } : op
               );
@@ -168,12 +172,17 @@ const render = (item, submitForm, itemState, context) => {
                 ></Switch>
               );
             } else if (column.item?.type === "tree-select") {
-              let options = isFunction(column.item?.options)
-                ? column.item.options({
-                    submitForm,
-                    record,
-                  })
-                : column.item.options;
+              const options =
+                (isFunction(column.item?.options)
+                  ? column.item.options({
+                      submitForm,
+                      record,
+                    })
+                  : column.item.options) || [];
+              if (!options.length) {
+                const rawVal = record[column.item.key];
+                return <span>{isArray(rawVal) ? rawVal.join(", ") : (rawVal ?? "")}</span>;
+              }
 
               let value = cloneDeep(record[column.item.key]);
 

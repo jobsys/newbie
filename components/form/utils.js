@@ -1,3 +1,5 @@
+import { h } from "vue";
+import { Spin } from "antdv-next";
 import { isArray, isFunction, isObject, isUndefined } from "lodash-es";
 import { useDayjs, useNumber, useTimeDayjs } from "../../hooks";
 import { useAddressFullCode } from "../address/NewbieAddress.jsx";
@@ -86,6 +88,8 @@ const initItemDefaultValue = (item, existingData, submitForm, provider) => {
     } else {
       value = value || undefined;
     }
+  } else if (item.type === "cascade") {
+    value = value === "" || value === null || isUndefined(value) ? [] : value;
   } else if (item.type === "date" || item.type === "time") {
     // 时间类型可能是纯时间字符串（如后端 datetime:H:i 返回的 08:00），需补齐日期后解析
     const parseValue = v => (v ? (item.type === "time" ? useTimeDayjs(v) : useDayjs(v)) : null);
@@ -200,4 +204,41 @@ const placeholder = (item, type) => {
   return item.placeholder || t("form.please-input", { title });
 };
 
-export { applyRangeKeys, initItemDefaultValue, isOptionalChecked, placeholder };
+/**
+ * 统一解析选择类控件（Select / TreeSelect / Cascader）的异步选项、loading、disabled 与插槽状态
+ *
+ * @param {NewbieFormItemConfig} item 字段配置
+ * @param {Object} submitForm 表单数据
+ * @param {Object} [itemState] 字段响应式状态
+ * @return {{ rawOptions: Array, isLoading: boolean, isDisabled: boolean, slots: Object }}
+ */
+const resolveSelectorState = (item, submitForm, itemState) => {
+  const rawOptions =
+    (isFunction(item.loadOptions)
+      ? itemState?.asyncOptions || []
+      : isFunction(item.options)
+        ? item.options(submitForm)
+        : item.options) || [];
+
+  const isLoading = Boolean(item.defaultProps?.loading || itemState?.asyncLoading);
+  const isDisabled =
+    Boolean(item.disableWhenDependencyEmpty && itemState?.dependencyEmpty) ||
+    Boolean(item.defaultProps?.disabled) ||
+    (isFunction(item.disabled) ? item.disabled(submitForm) : Boolean(item.disabled));
+
+  const slots = {
+    ...(isLoading && !item.defaultSlots?.notFoundContent
+      ? {
+          notFoundContent: () =>
+            h("div", { style: { padding: "8px 0", textAlign: "center" } }, [
+              h(Spin, { size: "small" }),
+            ]),
+        }
+      : {}),
+    ...item.defaultSlots,
+  };
+
+  return { rawOptions, isLoading, isDisabled, slots };
+};
+
+export { applyRangeKeys, initItemDefaultValue, isOptionalChecked, placeholder, resolveSelectorState };

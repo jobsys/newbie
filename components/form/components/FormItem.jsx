@@ -144,19 +144,34 @@ const render = (item, submitForm, { props, slots, formState, uploaderProvider = 
 			return null;
 		}
 	} else if (item.match) {
-		// 匹配模式, 合并选项后需要移除 match
-		const matchItem = { ...item, ...item.match(submitForm), match: null };
+		// 匹配模式, 合并选项后需要移除 match，同时保留原有的 defaultProps / defaultSlots
+		const matched = item.match(submitForm) || {};
+		const mergedDefaultProps =
+			item.defaultProps || matched.defaultProps
+				? { ...item.defaultProps, ...matched.defaultProps }
+				: undefined;
+		const mergedDefaultSlots =
+			item.defaultSlots || matched.defaultSlots
+				? { ...item.defaultSlots, ...matched.defaultSlots }
+				: undefined;
+		const matchItem = {
+			...item,
+			...matched,
+			...(mergedDefaultProps ? { defaultProps: mergedDefaultProps } : {}),
+			...(mergedDefaultSlots ? { defaultSlots: mergedDefaultSlots } : {}),
+			match: null,
+		};
 		return render(matchItem, submitForm, { props, slots, formState, uploaderProvider });
 	} else {
 		switch (item.type) {
 			case "select":
-				renderItem = Fields.createSelect(item, submitForm);
+				renderItem = Fields.createSelect(item, submitForm, formState[item.key]);
 				break;
 			case "remote":
 				renderItem = Fields.createRemote(item, submitForm, formState[item.key]);
 				break;
 			case "tree-select":
-				renderItem = Fields.createTreeSelect(item, submitForm);
+				renderItem = Fields.createTreeSelect(item, submitForm, formState[item.key]);
 				break;
 			case "date":
 				renderItem = Fields.createDate(item, submitForm);
@@ -189,7 +204,7 @@ const render = (item, submitForm, { props, slots, formState, uploaderProvider = 
 				requiredRule.type = "array";
 				break;
 			case "cascade":
-				renderItem = Fields.createCascader(item, submitForm);
+				renderItem = Fields.createCascader(item, submitForm, formState[item.key]);
 				requiredRule.type = "array";
 				break;
 			case "number":

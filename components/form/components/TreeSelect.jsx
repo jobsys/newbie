@@ -1,22 +1,26 @@
 import { TreeSelect } from "antdv-next";
-import { isFunction } from "lodash-es";
 import { genPixel } from "../../../utils/style.js";
-import { placeholder } from "../utils.js";
+import { placeholder, resolveSelectorState } from "../utils.js";
 
 /**
  * 树选择器
  *
  * @param {NewbieFormItemConfig} item 字段配置
  * @param {Object} submitForm Form 数据
+ * @param {Object} [itemState] 字段响应式状态
  * @return {JSX.Element}
  */
-const render = (item, submitForm) => {
-  let options = isFunction(item.options) ? item.options(submitForm) : item.options;
+const render = (item, submitForm, itemState) => {
+  const { rawOptions: options, isLoading, isDisabled, slots } = resolveSelectorState(
+    item,
+    submitForm,
+    itemState
+  );
+
   return (
     <TreeSelect
       v-model:value={submitForm[item.key]}
       treeData={options}
-      disabled={isFunction(item.disabled) ? item.disabled(submitForm) : item.disabled}
       treeDefaultExpandAll
       treeNodeFilterProp="label"
       showSearch
@@ -26,8 +30,10 @@ const render = (item, submitForm) => {
       style={item.style || (item.width ? { width: genPixel(item.width) } : {})}
       class={{ readonly: item.readonly, ...item.class }}
       {...item.defaultProps}
+      disabled={isDisabled}
+      loading={isLoading}
     >
-      {{ ...item.defaultSlots }}
+      {slots}
     </TreeSelect>
   );
 };

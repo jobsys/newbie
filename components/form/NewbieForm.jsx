@@ -45,6 +45,41 @@ const normalizeFormData = data => {
 	return "";
 };
 
+const flattenFormItems = items =>
+	(items || []).flatMap(item =>
+		item.type?.toLowerCase() === "combiner" && isArray(item.children) ? item.children : [item]
+	);
+
+const normalizeDeps = dep => {
+	if (isArray(dep)) {
+		return dep.filter(Boolean);
+	}
+	return dep ? [dep] : [];
+};
+
+const isDepValuePresent = val =>
+	val !== undefined &&
+	val !== null &&
+	val !== "" &&
+	!(isArray(val) && val.length === 0);
+
+const getEmptyOptionValue = item => {
+	const type = item.type ? item.type.toLowerCase() : item.type;
+	if (type === "select") {
+		const mode = item.defaultProps?.mode;
+		return mode === "multiple" || mode === "tags" ? [] : undefined;
+	}
+	if (type === "tree-select") {
+		return item.defaultProps?.multiple === true || item.defaultProps?.treeCheckable === true
+			? []
+			: undefined;
+	}
+	if (type === "cascade") {
+		return [];
+	}
+	return undefined;
+};
+
 /**
  * 表单组件
  *
@@ -227,6 +262,10 @@ export default defineComponent({
 		 * @property {Function} [init] 初始化函数，用于初始化表单项的值
 		 * @property {Function} [beforeSubmit] 在提交前修改表单项的值，该函数会在 NewbieForm 的 beforeSubmit 之前调用
 		 * @property {Function} [match] 支持根据条件返回不同的配置进行动态渲染
+		 * @property {string|Array<string>} [dependsOn] 依赖的父字段 key，任一变化时触发 loadOptions（适用于 select / tree-select / cascade）
+		 * @property {Function} [loadOptions] 依赖就绪时异步拉取选项，参数为 (deps, { submitForm, signal })（适用于 select / tree-select / cascade）
+		 * @property {boolean} [clearOnDependencyChange=true] 用户修改依赖字段时是否清空当前值
+		 * @property {boolean} [disableWhenDependencyEmpty=false] 任一依赖字段为空时是否自动禁用（需配合 loadOptions 使用）
 		 * @param {String} [formula] 公式，类型为 computed 时需要指定 formula
 		 * @property {number|Array|string} [columnIndex] 渲染在哪一列，默认为0，第一列
 		 * @property {number} [rowSpan] 多列布局下占用的行数，默认为 1，单列布局下无效
@@ -402,6 +441,13 @@ export default defineComponent({
 				if (!formState[item.key]) {
 					formState[item.key] = reactive({});
 				}
+				if (normalizedItem.type === "combiner" && isArray(normalizedItem.children)) {
+					normalizedItem.children.forEach(child => {
+						if (child?.key && !formState[child.key]) {
+							formState[child.key] = reactive({});
+						}
+					});
+				}
 
 				const preset = columnPresets.value[normalizedItem.type];
 				if (preset) {
@@ -445,8 +491,174 @@ export default defineComponent({
 			});
 		};
 
+		const asyncOptionsMeta = new Map();
+		const dependencyEntries = new Map();
+		let hasInitialized = false;
+
+		const abortAsyncOption = key => {
+			const meta = asyncOptionsMeta.get(key);
+			if (meta) {
+				meta.requestId += 1;
+				meta.abortController?.abort();
+				meta.abortController = null;
+			}
+			if (formState[key]) {
+				formState[key].asyncLoading = false;
+			}
+		};
+
+		const abortAllAsyncOptions = () => {
+			for (const key of asyncOptionsMeta.keys()) {
+				abortAsyncOption(key);
+			}
+		};
+
+		const stopDependencyWatchers = () => {
+			for (const entry of dependencyEntries.values()) {
+				entry.stop?.();
+			}
+			dependencyEntries.clear();
+			abortAllAsyncOptions();
+		};
+
+		const triggerLoadOptions = async (item, depKeys) => {
+			if (!item.key || !isFunction(item.loadOptions)) {
+				return;
+			}
+			if (!formState[item.key]) {
+				formState[item.key] = reactive({});
+			}
+			const itemState = formState[item.key];
+			let meta = asyncOptionsMeta.get(item.key);
+			if (!meta) {
+				meta = { requestId: 0, abortController: null };
+				asyncOptionsMeta.set(item.key, meta);
+			}
+
+			meta.requestId += 1;
+			const currentReqId = meta.requestId;
+			meta.abortController?.abort();
+
+			const allReady = depKeys.every(key => isDepValuePresent(submitForm[key]));
+			itemState.dependencyEmpty = depKeys.length > 0 && !allReady;
+
+			if (!allReady) {
+				meta.abortController = null;
+				itemState.asyncLoading = false;
+				itemState.asyncOptions = [];
+				return;
+			}
+
+			const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+			meta.abortController = controller;
+			itemState.asyncLoading = true;
+			itemState.asyncOptions = [];
+
+			const deps = {};
+			depKeys.forEach(key => {
+				deps[key] = cloneDeep(submitForm[key]);
+			});
+
+			try {
+				const result = await item.loadOptions(deps, {
+					submitForm,
+					signal: controller?.signal,
+				});
+				if (meta.requestId !== currentReqId) {
+					return;
+				}
+				itemState.asyncOptions = isArray(result) ? result : [];
+			} catch (err) {
+				if (meta.requestId !== currentReqId) {
+					return;
+				}
+				if (err?.name !== "AbortError" && err?.code !== "ERR_CANCELED") {
+					console.error(`NewbieForm: 字段 "${item.key}" 的 loadOptions 执行失败`, err);
+					itemState.asyncOptions = [];
+				}
+			} finally {
+				if (meta.requestId === currentReqId) {
+					itemState.asyncLoading = false;
+					meta.abortController = null;
+				}
+			}
+		};
+
+		const syncDependencyWatchers = () => {
+			const nextItemsByKey = new Map();
+			flattenFormItems(formItems.value).forEach(item => {
+				if (item.key && isFunction(item.loadOptions)) {
+					nextItemsByKey.set(item.key, item);
+				}
+			});
+
+			for (const [key, entry] of dependencyEntries.entries()) {
+				if (!nextItemsByKey.has(key)) {
+					entry.stop?.();
+					dependencyEntries.delete(key);
+					abortAsyncOption(key);
+					if (formState[key]) {
+						formState[key].dependencyEmpty = false;
+						formState[key].asyncOptions = [];
+					}
+				}
+			}
+
+			for (const [key, item] of nextItemsByKey.entries()) {
+				if (!formState[key]) {
+					formState[key] = reactive({});
+				}
+				const depKeys = normalizeDeps(item.dependsOn);
+				formModel.bind(key);
+				depKeys.forEach(depKey => formModel.bind(depKey));
+
+				const existing = dependencyEntries.get(key);
+				if (
+					existing &&
+					isEqual(existing.depKeys, depKeys) &&
+					existing.loadOptions === item.loadOptions
+				) {
+					existing.item = item;
+					continue;
+				}
+
+				existing?.stop?.();
+				const entry = {
+					item,
+					depKeys,
+					loadOptions: item.loadOptions,
+					stop: null,
+				};
+
+				triggerLoadOptions(entry.item, depKeys);
+
+				if (depKeys.length > 0) {
+					entry.stop = watch(
+						() => depKeys.map(depKey => cloneDeep(submitForm[depKey])),
+						(nextVals, prevVals) => {
+							if (isEqual(nextVals, prevVals)) {
+								return;
+							}
+							if (entry.item.clearOnDependencyChange !== false) {
+								submitForm[key] = getEmptyOptionValue(entry.item);
+							}
+							triggerLoadOptions(entry.item, depKeys);
+						}
+					);
+				}
+
+				dependencyEntries.set(key, entry);
+			}
+		};
+
+		const startDependencyWatchers = () => {
+			stopDependencyWatchers();
+			syncDependencyWatchers();
+		};
+
 		onBeforeUnmount(() => {
 			stopComputedEffect?.();
+			stopDependencyWatchers();
 		});
 
 		watch(
@@ -455,6 +667,12 @@ export default defineComponent({
 				initFormData(data || "");
 			}
 		);
+
+		watch(formItems, () => {
+			if (hasInitialized) {
+				syncDependencyWatchers();
+			}
+		});
 
 		/**
 		 * 按条件逻辑显隐字段：
@@ -548,9 +766,12 @@ export default defineComponent({
 				extractFormData = { ...existingData, ...extractFormData };
 			}
 
+			stopDependencyWatchers();
 			formModel.replace(extractFormData);
 			applyFieldVisibility();
 			startComputedEffect();
+			hasInitialized = true;
+			startDependencyWatchers();
 			state.submitFormBackup = cloneDeep(submitForm);
 			// 数据重新加载后清掉上一轮校验状态，避免隐藏的旧错误残留
 			editorRef.value?.clearValidate?.();
@@ -596,7 +817,16 @@ export default defineComponent({
 						const matchedItems = formItems.value.map(item => {
 							if (item.match) {
 								// match 的属性需要在这里处理
-								return { ...item, ...item.match(form) };
+								const matched = item.match(form) || {};
+								const mergedDefaultProps =
+									item.defaultProps || matched.defaultProps
+										? { ...item.defaultProps, ...matched.defaultProps }
+										: undefined;
+								return {
+									...item,
+									...matched,
+									...(mergedDefaultProps ? { defaultProps: mergedDefaultProps } : {}),
+								};
 							}
 							return item;
 						});
@@ -616,12 +846,7 @@ export default defineComponent({
 
 						// 区间组件拆成两个字段（rangeKeys），需在全局 format 之前处理；
 						// combiner 子项与 match 合并后的配置同样要覆盖
-						form = applyRangeKeys(
-							form,
-							matchedItems.flatMap(item =>
-								item.type === "combiner" && isArray(item.children) ? item.children : [item]
-							)
-						);
+						form = applyRangeKeys(form, flattenFormItems(matchedItems));
 
 						form = useFormFormat(form, formConfigRef.value.format || {});
 
@@ -678,9 +903,11 @@ export default defineComponent({
 			editorRef.value?.clearValidate?.();
 			// 重置到初始化数据，隐藏字段的暂存值同样失效
 			state.hiddenValues = {};
+			stopDependencyWatchers();
 			// 直接按初始化备份重建嵌套模型，避免 antd resetFields 在动态 model 下
 			// 依赖 initialValues 的行为差异（尤其是点号 key）
 			formModel.replace(cloneDeep(state.submitFormBackup));
+			startDependencyWatchers();
 		};
 
 		/**
