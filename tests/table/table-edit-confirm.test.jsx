@@ -184,4 +184,31 @@ describe("NewbieTable 单元格保存确认提醒", () => {
 		expect(postMock).toHaveBeenCalledTimes(1);
 		expect(postMock.mock.calls[0][1]).toMatchObject({ id: 1, enabled: false });
 	});
+
+	it("switch 未开启确认时直接提交切换后的新值", async () => {
+		postMock.mockResolvedValue({ status: "SUCCESS" });
+
+		const wrapper = mountTable({
+			dataSource: [{ id: 1, name: "甲", enabled: false }],
+			columns: [{ title: "状态", dataIndex: "enabled", key: "enabled", editable: { type: "switch" } }],
+		});
+		await nextTick();
+
+		const switchEl = wrapper.find(".ant-switch");
+		expect(switchEl.classes()).not.toContain("ant-switch-checked");
+
+		await switchEl.trigger("click");
+		await flushPromises();
+
+		expect(postMock).toHaveBeenCalledTimes(1);
+		expect(postMock.mock.calls[0][1]).toMatchObject({ id: 1, enabled: true });
+		expect(wrapper.find(".ant-switch").classes()).toContain("ant-switch-checked");
+
+		await wrapper.find(".ant-switch").trigger("click");
+		await flushPromises();
+
+		expect(postMock).toHaveBeenCalledTimes(2);
+		expect(postMock.mock.calls[1][1]).toMatchObject({ id: 1, enabled: false });
+		expect(wrapper.find(".ant-switch").classes()).not.toContain("ant-switch-checked");
+	});
 });

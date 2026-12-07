@@ -58,10 +58,14 @@ export const useTableEdit = ({ props, tableLoading, getRowKey, emit }) => {
 	/**
 	 * 执行单元格提交，确认提醒通过后才会走到这里
 	 */
-	const doSubmitCell = async (editable, record, key) => {
+	const doSubmitCell = async (editable, record, key, nextValue) => {
 		const rowKey = getRowKey(record);
 		const value =
-			editable.type === "switch" ? editingSwitchData[rowKey][key] : editingData[rowKey][key];
+			editable.type === "switch"
+				? !isUndefined(nextValue)
+					? nextValue
+					: editingSwitchData[rowKey][key]
+				: editingData[rowKey][key];
 
 		// rowKey 为函数时无法反推字段名，回退到 tableDefaults.rowKey（id）
 		const rowKeyField = isFunction(props.rowKey) ? tableDefaults.rowKey : props.rowKey;
@@ -94,7 +98,7 @@ export const useTableEdit = ({ props, tableLoading, getRowKey, emit }) => {
 	 * @param {string} key 编辑字段
 	 * @param {*} prevValue switch 类型切换前的值，确认取消时用于回滚
 	 */
-	const submitCell = (editable, record, key, prevValue) => {
+	const submitCell = (editable, record, key, prevValue, nextValue) => {
 		if (!props.submitUrl && !props.beforeCellSubmit) {
 			return;
 		}
@@ -109,7 +113,7 @@ export const useTableEdit = ({ props, tableLoading, getRowKey, emit }) => {
 				okText: t("common.confirm"),
 				cancelText: t("common.cancel"),
 				...(isObject(confirmConfig) ? confirmConfig : {}),
-				onOk: () => doSubmitCell(editable, record, key),
+				onOk: () => doSubmitCell(editable, record, key, nextValue),
 				onCancel: () => {
 					// 文本类控件保持编辑态，由用户决定继续修改或取消；switch 是即时提交，取消时回滚为原值
 					if (editable.type === "switch") {
@@ -120,7 +124,7 @@ export const useTableEdit = ({ props, tableLoading, getRowKey, emit }) => {
 			return;
 		}
 
-		doSubmitCell(editable, record, key);
+		doSubmitCell(editable, record, key, nextValue);
 	};
 
 	const renderEditControl = (editable, rowKey, editKey) => {
@@ -178,11 +182,13 @@ export const useTableEdit = ({ props, tableLoading, getRowKey, emit }) => {
 			<div class={"table-editable-wrapper"}>
 				<div class={"table-editable-text"}>
 					<Switch
-						v-model:checked={editingSwitchData[rowKey][editKey]}
+						checked={editingSwitchData[rowKey][editKey]}
 						onClick={(_checked, e) => e.stopPropagation()}
-						onChange={(_checked, e) => {
+						onChange={(checked, e) => {
 							e.stopPropagation();
-							submitCell(editable, record, editKey, value);
+							const prevValue = editingSwitchData[rowKey][editKey];
+							editingSwitchData[rowKey][editKey] = checked;
+							submitCell(editable, record, editKey, prevValue, checked);
 						}}
 						{...editable.defaultProps}
 					>
