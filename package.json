@@ -1,6 +1,6 @@
 {
   "name": "jobsys-newbie",
-  "version": "4.1.6",
+  "version": "4.1.7",
   "description": "Enhanced component library based on antdv-next",
   "keywords": [
     "jobsys",
@@ -86,7 +86,7 @@
     "oxlint": "1.93.0",
     "resumablejs": "1.1.0",
     "signature_pad": "5.1.4",
-    "sm-crypto-v2": "2.0.0",
+    "sm-crypto-v2": "2.0.2",
     "unplugin-vue-components": "32.1.0",
     "vite": "8.3.8",
     "vitest": "^5.1.2",
