@@ -13,21 +13,15 @@ const render = (item, submitForm) => {
 	let displayText = "",
 		hasError = false;
 	let inputSlot = {};
+	const prefixVal = item.defaultProps?.prefix ?? item.prefix;
+	const suffixVal = item.defaultProps?.suffix ?? item.suffix;
+	if (prefixVal) {
+		inputSlot.prefix = () => (isFunction(prefixVal) ? prefixVal() : prefixVal);
+	}
+	if (suffixVal) {
+		inputSlot.suffix = () => (isFunction(suffixVal) ? suffixVal() : suffixVal);
+	}
 	if (item.defaultProps) {
-		if (item.defaultProps.prefix) {
-			inputSlot.prefix = () => {
-				return isFunction(item.defaultProps.prefix)
-					? item.defaultProps.prefix()
-					: item.defaultProps.prefix;
-			};
-		}
-		if (item.defaultProps.suffix) {
-			inputSlot.suffix = () => {
-				return isFunction(item.defaultProps.suffix)
-					? item.defaultProps.suffix()
-					: item.defaultProps.suffix;
-			};
-		}
 		if (item.defaultProps.prepend) {
 			inputSlot.addonBefore = () => {
 				return isFunction(item.defaultProps.prepend)
@@ -52,10 +46,18 @@ const render = (item, submitForm) => {
 			displayText = result.error;
 			hasError = true;
 		} else {
-			displayText =
-				result === "" || result === null || result === undefined
-					? "—"
-					: String(result);
+			if (result === "" || result === null || result === undefined) {
+				displayText = "—";
+			} else if (
+				typeof result === "number" &&
+				Number.isFinite(result) &&
+				typeof item.decimal === "number" &&
+				item.decimal >= 0
+			) {
+				displayText = result.toFixed(item.decimal);
+			} else {
+				displayText = String(result);
+			}
 			hasError = false;
 		}
 	}

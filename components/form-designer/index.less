@@ -236,6 +236,7 @@
 				align-items: center;
 				justify-content: center;
 				flex-direction: column;
+				gap: 4px;
 				right: -29px;
 				top: 0;
 
@@ -245,8 +246,13 @@
 					background: var(--newbie-color-bg-spotlight, #666);
 					color: var(--newbie-color-text-light-solid, #fff);
 					padding: 4px;
-					font-size: 20px;
+					font-size: 16px;
+					line-height: 1;
 					cursor: pointer;
+
+					&.op-item--danger:hover {
+						background: var(--newbie-color-error, #ff4d4f);
+					}
 				}
 			}
 
@@ -487,4 +493,95 @@
 
 .logic-panel__rule-summary {
 	color: var(--newbie-color-text, inherit);
+}
+
+/*
+ * 结构化选项编辑器（teleport 到 body，使用 --newbie-* 变量）
+ */
+.newbie-options-editor__toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.newbie-options-editor__count {
+	font-size: 12px;
+	color: var(--newbie-color-text-secondary, #595959);
+}
+
+.newbie-options-editor__header,
+.newbie-options-editor__main {
+	display: grid;
+	grid-template-columns: 28px minmax(0, 1fr) 76px 76px 84px;
+	align-items: center;
+	gap: 8px;
+}
+
+.newbie-options-editor__header {
+	padding: 0 10px 6px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--newbie-color-text-secondary, #595959);
+}
+
+.newbie-options-editor__list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	max-height: 360px;
+	overflow-y: auto;
+}
+
+.newbie-options-editor__row {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px 10px;
+	border: 1px solid var(--newbie-color-border-secondary, #f0f0f0);
+	border-radius: 6px;
+	background: var(--newbie-color-fill-alter, #fafafa);
+}
+
+.newbie-options-editor__index {
+	text-align: center;
+	font-size: 12px;
+	color: var(--newbie-color-text-tertiary, #999);
+}
+
+.newbie-options-editor__input {
+	width: 100%;
+}
+
+.newbie-options-editor__cell-center {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.newbie-options-editor__actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 2px;
+}
+
+.newbie-options-editor__sub {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	padding-top: 8px;
+	padding-left: 36px;
+	border-top: 1px dashed var(--newbie-color-border-secondary, #f0f0f0);
+
+	.option-ext-label {
+		font-size: 12px;
+		color: var(--newbie-color-text-secondary, #595959);
+	}
+}
+
+.newbie-options-editor__add-btn {
+	margin-top: 10px;
 }

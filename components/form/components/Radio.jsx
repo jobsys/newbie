@@ -1,6 +1,7 @@
 import { RadioGroup, Tag } from "antdv-next";
 import { isFunction, isNumber, isString } from "lodash-es";
 import { useLabelFromOptionsValue } from "../../../hooks/index.js";
+import { renderOptionExtras } from "./optionExtra.jsx";
 
 /**
  * 单选框
@@ -12,7 +13,7 @@ import { useLabelFromOptionsValue } from "../../../hooks/index.js";
 const render = (item, submitForm) => {
   let options = isFunction(item.options) ? item.options(submitForm) : item.options;
   options = options.map(op => (isString(op) || isNumber(op) ? { value: op, label: op } : op));
-  return item.readonly ? (
+  const control = item.readonly ? (
     <div style={{ padding: "0 11px" }}>
       <Tag>{useLabelFromOptionsValue(submitForm[item.key], options)}</Tag>
     </div>
@@ -28,6 +29,16 @@ const render = (item, submitForm) => {
     >
       {{ ...item.defaultSlots }}
     </RadioGroup>
+  );
+
+  const extras = renderOptionExtras(item, submitForm, options);
+  return extras ? (
+    <div class="newbie-form__option-field">
+      {control}
+      {extras}
+    </div>
+  ) : (
+    control
   );
 };
 

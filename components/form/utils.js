@@ -4,6 +4,7 @@ import { isArray, isFunction, isObject, isUndefined } from "lodash-es";
 import { useDayjs, useNumber, useTimeDayjs } from "../../hooks";
 import { useAddressFullCode } from "../address/NewbieAddress.jsx";
 import { useLocale } from "../../hooks/i18n.js";
+import { resolveDefaultSelected } from "./components/optionExtra.jsx";
 
 /** 是否有值（null / undefined / 空串都视为无值） */
 const hasValue = value => !isUndefined(value) && value !== null && value !== "";
@@ -48,6 +49,15 @@ const initItemDefaultValue = (item, existingData, submitForm, provider) => {
     value = isFunction(item.defaultValue)
       ? item.defaultValue({ submitForm, existingData })
       : item.defaultValue;
+  } else if (["radio", "checkbox", "select"].includes(item.type)) {
+    const defaultSelectedVal = resolveDefaultSelected(item);
+    if (!isUndefined(defaultSelectedVal)) {
+      value = defaultSelectedVal;
+    }
+  }
+
+  if (existingData && isObject(existingData[`${item.key}__extra`])) {
+    submitForm[`${item.key}__extra`] = { ...existingData[`${item.key}__extra`] };
   }
 
   // rangeKeys: 区间组件由两个字段存值，初始化时从这两个字段合并成区间值

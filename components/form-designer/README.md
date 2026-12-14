@@ -118,12 +118,35 @@ const onSubmit = form => {
 | formItems | 初始画布字段，兼容 NewbieForm 的字段数组或 { fields, logic } | `NewbieFormItemConfig[]` \| `{ fields, logic }` \| `Function` | `[]` |
 | height | 设计器高度，数字按 px 处理 | `number` \| `string` | `100%` |
 | mode | 设计模式，quiz 为知识竞赛 | `quiz` | `null` |
+| propExtensions | 动态扩展右侧属性面板字段（支持配置对象数组或解析函数） | `FormDesignerPropExtension[]` \| `(widget, context) => FormDesignerPropExtension \| FormDesignerPropExtension[]` | `[]` |
+| optionExtensions | 动态扩展结构化选项编辑器的行内配置字段（支持对象或解析函数） | `FormDesignerOptionExtension[]` | `[]` |
+| hideLogic | 是否隐藏底部「表单逻辑」入口按钮 | `boolean` | `false` |
 
 ## Events
 
 | 事件名 | 说明 | 参数 |
 | --- | --- | --- |
 | submit | 点击保存表单时触发 | `({ fields: NewbieFormItemConfig[]; logic: { rules: LogicRule[] } }) => void` |
+
+## Slots
+
+| 插槽名 | 说明 |
+| --- | --- |
+| props-prepend | 插入在右侧属性面板顶部的自定义区域，参数 `{ item, props, updateProp }` |
+| props-append | 插入在右侧属性面板底部的自定义区域，参数 `{ item, props, updateProp }` |
+| props-field-{key} | 对应扩展属性中 `type: "slot"` 的自定义字段插槽，参数 `{ ...slotProps, field, currentItem, updateProp }` |
+| toolbar-extra | 插入在底部工具栏右侧操作区，参数 `{ items, logic }` |
+
+## Methods
+
+| 方法 | 说明 | 参数 |
+| --- | --- | --- |
+| getFormConfig | 获取当前画布完整配置 `{ fields, logic }` | `() => { fields: NewbieFormItemConfig[]; logic: { rules: LogicRule[] } }` |
+| setFormConfig | 编程式替换当前设计器配置并重置序号记录 | `(config: NewbieFormItemConfig[] \| { fields, logic }) => void` |
+| selectItem | 按索引选中画布中的表单项 | `(index: number) => void` |
+| addWidget | 编程式追加一个组件到画布末尾并选中 | `(widget: FormDesignerWidget) => FormDesignerWidget` |
+| clear | 同步清空画布与当前选中项（无确认弹窗） | `() => void` |
+| confirmClear | 弹出确认框后再清空画布 | `() => void` |
 
 ## FormDesignerWidget
 
@@ -144,6 +167,33 @@ const onSubmit = form => {
 | --- | --- | --- |
 | title | 分组标题 | `string` |
 | children | 分组内的组件 | `FormDesignerWidget[]` |
+
+## FormDesignerPropExtension
+
+动态注入右侧属性面板的字段配置（也可通过全局 `registerFormDesignerPropExtension` 注册）。
+
+| 字段 | 说明 | 类型 |
+| --- | --- | --- |
+| id | 可选唯一标识，用于去重覆盖与注销 | `string` |
+| types | 匹配的组件类型（`*` / 类型字符串 / 字符串数组 / 判定函数） | `string \| string[] \| Function` |
+| position | 插入位置：`before` \| `after` \| `end` | `string` |
+| target | 锚点字段 `key`，配合 `before` / `after` 定位插入或移位覆盖 | `string` |
+| fields | 属性表单字段数组（支持 `propPath` 点路径自动读写） | `NewbieFormItemConfig[] \| Function` |
+| fromItem / toItem | 自定义属性面板数据与组件 `props` 之间的双向转换钩子 | `Function` |
+
+## FormDesignerOptionExtension
+
+动态注入结构化选项编辑器行内的扩展配置（也可通过全局 `registerFormDesignerOptionExtension` 注册）。
+
+| 字段 | 说明 | 类型 |
+| --- | --- | --- |
+| id | 可选唯一标识，用于去重覆盖与注销 | `string` |
+| types | 匹配的组件类型（如 `radio` / `checkbox` / `select`） | `string \| string[] \| Function` |
+| key | 写入选项对象上的属性键名 | `string` |
+| title | 展示标签 | `string` |
+| type | 控件类型：`input` \| `number` \| `checkbox` \| `switch` \| `select` | `string` |
+| defaultValue | 默认值；若与实际值不同则写入选项对象 | `any` |
+| render | 自定义渲染函数 `({ row, value, onChange }) => VNode` | `Function` |
 
 ## FAQ
 
@@ -178,3 +228,15 @@ const onSubmit = form => {
 ```
 
 只使用 antdv-next 的 `ConfigProvider` 并配置 `darkAlgorithm` 同样有效；未配置任何主题时回落到浅色。
+
+### 选项的 defaultSelected 和 extraInput 在运行时如何工作？
+
+在结构化选项编辑器中开启 `defaultSelected`（默认选中，仅对静态数组 `options` 生效）或 `extraInput`（选中后填写补充信息，`extraInputType: 'input' | 'textarea'`）后，`NewbieForm` 运行时会自动消费：
+- 未传入已有值且未配置 `defaultValue` 时，自动按 `defaultSelected` 预选默认值；
+- 选中了 `extraInput: true` 的选项时，自动在控件下方渲染补充输入框，输入内容写入表单数据的 `${fieldKey}__extra[optionValue]`。
+
+### 如何使用全局注册 API？需要注意什么？
+
+库导出了 `registerFormDesignerPropExtension`、`unregisterFormDesignerPropExtension`、`registerFormDesignerOptionExtension`、`unregisterFormDesignerOptionExtension`、`registerFormDesignerWidgets`、`unregisterFormDesignerWidgets` 与 `clearFormDesignerRegistry`。
+
+注意：全局注册表为**模块级单例**，同进程的多应用实例或 SSR 会共享该状态。建议注册时显式传入 `id` 以便去重覆写与按需注销；若仅作用于单个设计器实例，优先使用 `propExtensions` / `optionExtensions` / `widgets` props 或插槽。
