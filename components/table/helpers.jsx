@@ -88,8 +88,8 @@ export function renderTableActions(actions) {
 						popupRender: () => (
 							<Menu>
 								{() =>
-									menuItems.map(item => (
-										<MenuItem>
+									menuItems.map((item, index) => (
+										<MenuItem key={item.key ?? `menu-item-${index}`}>
 											{() => (
 												<NewbieButton
 													type={"text"}
