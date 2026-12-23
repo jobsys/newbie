@@ -10,4 +10,5 @@ export const uploaderDefaults = {
 	uploadUrl: "",
 	defaultPreview: null,
 	defaultFileItem,
+	crop: {},
 };

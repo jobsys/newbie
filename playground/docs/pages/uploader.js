@@ -40,6 +40,13 @@ export default {
 				"非图片文件默认会打开链接；传入 preview 后改为调用自定义方法，适合在弹窗或新标签页中预览。",
 			file: "uploader/preview.vue",
 		},
+		{
+			id: "crop",
+			title: "图片裁剪",
+			description:
+				"开启 crop 后，上传位图图片会弹出裁剪框，支持自由裁剪、固定比例、预设比例切换、圆形遮罩与多选队列逐张裁剪；GIF/SVG 与非图片文件自动跳过。",
+			file: "uploader/crop.vue",
+		},
 	],
 	api: {
 		props: [
@@ -134,6 +141,13 @@ export default {
 				default: "`null`",
 			},
 			{
+				name: "crop",
+				description:
+					"是否开启图片裁剪；传 `true` 为自由裁剪（含默认预设比例切换），传对象可配置 `aspectRatio`、`aspectRatios`、`shape`、`outputWidth`、`outputHeight`、`outputType`、`quality`、`rotatable`、`zoomable`、`skipable`、`modalTitle`、`modalWidth`",
+				type: "`boolean` | `object`",
+				default: "`false`",
+			},
+			{
 				name: "uploadProps",
 				description: "透传给 antdv-next Upload 的属性",
 				type: "`object`",
@@ -168,6 +182,7 @@ export default {
 					"见左",
 				],
 				["defaultPreview", "非图片文件的默认预览方法", "`(file) => void`", "`null`"],
+				["crop", "全局默认裁剪配置（如 quality、modalWidth、aspectRatios），不强制开启裁剪", "`object`", "`{}`"],
 			],
 		},
 	],

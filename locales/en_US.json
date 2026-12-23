@@ -282,6 +282,18 @@
 	"signature-pad": {
 		"agreement": "Please check the agreement"
 	},
+	"uploader": {
+		"crop-title": "Crop image",
+		"crop-title-progress": "Crop image ({current}/{total})",
+		"crop-free": "Free",
+		"crop-rotate-left": "Rotate left",
+		"crop-rotate-right": "Rotate right",
+		"crop-zoom-in": "Zoom in",
+		"crop-zoom-out": "Zoom out",
+		"crop-reset": "Reset",
+		"crop-skip": "Skip crop",
+		"crop-failed": "Failed to crop image, please try again"
+	},
 	"survey": {
 		"start-button": "Start",
 		"prev-button": "Previous",

@@ -1,8 +1,10 @@
-import {computed, defineComponent, onMounted, reactive, watch} from "vue";
+import { computed, defineComponent, onBeforeUnmount, onMounted, reactive, watch } from "vue";
 import { Image, ImagePreviewGroup, message, Upload } from "antdv-next";
 import {every, isArray, isEqual, map, random} from "lodash-es";
 import {uploaderDefaults} from "./config.js";
 import {readFileItem, toActualNames} from "./utils.js";
+import { isCroppableImage, normalizeCropConfig } from "./crop-utils.js";
+import CropModal from "./CropModal.jsx";
 import {useNewbieConfig} from "../../hooks/useMergedProps.js";
 import {STATUS, useFetch, useT} from "../../hooks";
 import Resumable from "resumablejs";
@@ -95,6 +97,11 @@ export default defineComponent({
 		preview: { type: Function, default: null },
 
 		/**
+		 * 是否开启图片裁剪；传对象可配置固定比例、预设比例、圆形遮罩、输出尺寸等
+		 */
+		crop: { type: [Boolean, Object], default: false },
+
+		/**
 		 * 原生 [Upload](https://www.antdv-next.com/components/upload-cn#props) 配置
 		 */
 		uploadProps: { type: Object, default: () => ({}) },
@@ -135,6 +142,91 @@ export default defineComponent({
 						format: percent => `${parseFloat(percent.toFixed(2))}%`,
 					}
 				: null,
+		});
+
+		const cropState = reactive({
+			open: false,
+			file: null,
+			config: null,
+			queueIndex: 0,
+			queueTotal: 0,
+		});
+
+		const cropQueue = [];
+		let activeCropResolve = null;
+		let cropBatchTotal = 0;
+		let cropBatchProcessed = 0;
+		let inFlightBeforeUpload = 0;
+
+		const LIST_IGNORE = Upload.LIST_IGNORE ?? false;
+
+		const openNextCropTask = () => {
+			if (activeCropResolve || cropQueue.length === 0) {
+				if (!activeCropResolve && cropQueue.length === 0) {
+					cropState.open = false;
+					cropState.file = null;
+					cropState.config = null;
+					cropBatchTotal = 0;
+					cropBatchProcessed = 0;
+				}
+				return;
+			}
+
+			const nextTask = cropQueue.shift();
+			cropBatchProcessed += 1;
+			activeCropResolve = nextTask.resolve;
+			cropState.file = nextTask.file;
+			cropState.config = nextTask.config;
+			cropState.queueIndex = cropBatchProcessed;
+			cropState.queueTotal = cropBatchTotal;
+			cropState.open = true;
+		};
+
+		const settleActiveCrop = result => {
+			const resolve = activeCropResolve;
+			activeCropResolve = null;
+			if (resolve) {
+				resolve(result);
+			}
+			openNextCropTask();
+		};
+
+		const enqueueCrop = (file, config) =>
+			new Promise(resolve => {
+				if (!activeCropResolve && cropQueue.length === 0) {
+					cropBatchTotal = 0;
+					cropBatchProcessed = 0;
+				}
+				cropBatchTotal += 1;
+				cropQueue.push({ file, config, resolve });
+				if (activeCropResolve) {
+					cropState.queueTotal = cropBatchTotal;
+				}
+				openNextCropTask();
+			});
+
+		const handleCropConfirm = croppedFile => {
+			settleActiveCrop({ action: "confirm", file: croppedFile });
+		};
+
+		const handleCropSkip = () => {
+			settleActiveCrop({ action: "skip", file: cropState.file });
+		};
+
+		const handleCropCancel = () => {
+			settleActiveCrop({ action: "cancel", file: null });
+		};
+
+		onBeforeUnmount(() => {
+			if (activeCropResolve) {
+				const resolve = activeCropResolve;
+				activeCropResolve = null;
+				resolve({ action: "cancel", file: null });
+			}
+			while (cropQueue.length > 0) {
+				const task = cropQueue.shift();
+				task.resolve({ action: "cancel", file: null });
+			}
 		});
 
 		const isSingle = computed(() => !props.maxNum || props.maxNum === 1);
@@ -298,17 +390,51 @@ export default defineComponent({
 			state.fileList = fileList;
 		};
 
-		const handleBeforeUpload = file => {
-			if (file.size > props.maxSize * 1024 * 1024) {
-				message.error(useT("form.upload-size-max", { size: props.maxSize }));
-				return false;
-			}
-			if (isOverflow.value) {
+		const restUploadProps = computed(() => {
+			const { beforeUpload: _ignored, ...rest } = props.uploadProps || {};
+			return rest;
+		});
+
+		const handleBeforeUpload = async (file, fileList) => {
+			if (state.fileList.length + inFlightBeforeUpload >= props.maxNum) {
 				message.error(useT("form.upload-num-max", { num: props.maxNum }));
-				return false;
+				return LIST_IGNORE;
 			}
 
-			return true;
+			inFlightBeforeUpload += 1;
+			try {
+				let targetFile = file;
+				const customBeforeUpload = props.uploadProps?.beforeUpload;
+				if (typeof customBeforeUpload === "function") {
+					const customResult = await customBeforeUpload(file, fileList);
+					if (customResult === false || customResult === Upload.LIST_IGNORE) {
+						return customResult;
+					}
+					if (customResult instanceof Blob) {
+						targetFile = customResult;
+					}
+				}
+
+				const cropConfig = normalizeCropConfig(props.crop, uploaderConfig.value.crop);
+				if (cropConfig && isCroppableImage(targetFile)) {
+					const result = await enqueueCrop(targetFile, cropConfig);
+					if (result.action === "cancel") {
+						return LIST_IGNORE;
+					}
+					if (result.file) {
+						targetFile = result.file;
+					}
+				}
+
+				if (targetFile.size > props.maxSize * 1024 * 1024) {
+					message.error(useT("form.upload-size-max", { size: props.maxSize }));
+					return LIST_IGNORE;
+				}
+
+				return targetFile !== file ? targetFile : true;
+			} finally {
+				inFlightBeforeUpload -= 1;
+			}
 		};
 
 		// 普通上传
@@ -449,10 +575,20 @@ export default defineComponent({
 					customRequest={props.multipart ? multipartUploadAction : uploadAction}
 					onPreview={handlePreview}
 					onChange={handleChange}
-					{...props.uploadProps}
+					{...restUploadProps.value}
 				>
 					{uploadBtn()}
 				</Upload>
+				<CropModal
+					open={cropState.open}
+					file={cropState.file}
+					config={cropState.config || {}}
+					queueIndex={cropState.queueIndex}
+					queueTotal={cropState.queueTotal}
+					onConfirm={handleCropConfirm}
+					onCancel={handleCropCancel}
+					onSkip={handleCropSkip}
+				/>
 				<ImagePreviewGroup
 					preview={{
 						open: state.previewVisible,

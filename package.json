@@ -1,6 +1,6 @@
 {
   "name": "jobsys-newbie",
-  "version": "4.1.7",
+  "version": "4.1.8",
   "description": "Enhanced component library based on antdv-next",
   "keywords": [
     "jobsys",
@@ -78,6 +78,7 @@
     "animejs": "4.5.0",
     "antdv-next": "1.8.1",
     "axios": "1.21.1",
+    "cropperjs": "^1.7.0",
     "dayjs": "1.11.23",
     "jsdom": "^31.0.1",
     "less": "4.9.1",

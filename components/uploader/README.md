@@ -97,6 +97,7 @@ const mockUpload = ({ file: rawFile, onProgress, onSuccess }) => {
 | 图片上传 | type 为 picture / picture-card 时展示图片墙，支持点击预览；初始值可以是文件对象数组。 | [uploader/images.vue](../../playground/docs/demos/uploader/images.vue) |
 | 数量、大小与禁用 | maxSize 单位为 MB，maxNum 控制数量上限，accept 控制可选文件类型；disabled 时不会渲染上传按钮。 | [uploader/limits.vue](../../playground/docs/demos/uploader/limits.vue) |
 | 自定义预览 | 非图片文件默认会打开链接；传入 preview 后改为调用自定义方法，适合在弹窗或新标签页中预览。 | [uploader/preview.vue](../../playground/docs/demos/uploader/preview.vue) |
+| 图片裁剪 | 开启 crop 后，上传位图图片会弹出裁剪框，支持自由裁剪、固定比例、预设比例切换、圆形遮罩与多选队列逐张裁剪；GIF/SVG 与非图片文件自动跳过。 | [uploader/crop.vue](../../playground/docs/demos/uploader/crop.vue) |
 
 ## Props
 
@@ -117,6 +118,7 @@ const mockUpload = ({ file: rawFile, onProgress, onSuccess }) => {
 | uploadText | 上传按钮文字 | `string` | `上传` |
 | disk | 上传盘符标识，会作为 `_disk` 字段提交 | `string` | `""` |
 | preview | 非图片文件的自定义预览方法 | `(file: UploadFile) => void` | `null` |
+| crop | 是否开启图片裁剪；传 `true` 为自由裁剪（含默认预设比例切换），传对象可配置 `aspectRatio`、`aspectRatios`、`shape`、`outputWidth`、`outputHeight`、`outputType`、`quality`、`rotatable`、`zoomable`、`skipable`、`modalTitle`、`modalWidth` | `boolean` \| `object` | `false` |
 | uploadProps | 透传给 antdv-next Upload 的属性 | `object` | `{}` |
 
 ## Events
@@ -139,6 +141,7 @@ const mockUpload = ({ file: rawFile, onProgress, onSuccess }) => {
 | uploadUrl | 默认上传地址 | `string` | `""` |
 | defaultFileItem | 文件字段映射（标准名→实际名），默认 { id, name, url, path, thumbUrl } | `object` | 见左 |
 | defaultPreview | 非图片文件的默认预览方法 | `(file) => void` | `null` |
+| crop | 全局默认裁剪配置（如 quality、modalWidth、aspectRatios），不强制开启裁剪 | `object` | `{}` |
 
 ## 分块上传
 

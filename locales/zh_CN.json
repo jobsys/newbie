@@ -282,6 +282,18 @@
 	"signature-pad": {
 		"agreement": "请先同意协议"
 	},
+	"uploader": {
+		"crop-title": "裁剪图片",
+		"crop-title-progress": "裁剪图片（{current}/{total}）",
+		"crop-free": "自由",
+		"crop-rotate-left": "向左旋转",
+		"crop-rotate-right": "向右旋转",
+		"crop-zoom-in": "放大",
+		"crop-zoom-out": "缩小",
+		"crop-reset": "重置",
+		"crop-skip": "跳过裁剪",
+		"crop-failed": "图片裁剪失败，请重试"
+	},
 	"survey": {
 		"start-button": "开始填写",
 		"prev-button": "上一页",
