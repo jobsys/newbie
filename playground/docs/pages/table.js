@@ -27,6 +27,13 @@ export default {
 			file: "table/search.vue",
 		},
 		{
+			id: "multi-search",
+			title: "多组分段筛选",
+			description:
+				"多个 isOnlyForQuery 列的 filterable.type 设为 segmented 时，会渲染多组独立的状态分段栏并互相联动计数。",
+			file: "table/multi-search.vue",
+		},
+		{
 			id: "editable",
 			title: "可编辑单元格",
 			description:

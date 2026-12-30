@@ -27,6 +27,13 @@ export default {
 			file: "search/status.vue",
 		},
 		{
+			id: "multi-status",
+			title: "多组状态分段筛选",
+			description:
+				"statusFilter 支持传入数组（或在 filterableColumns 中配置多个 type: 'segmented'），每组分段独立输出查询条件并联动刷新其他分段的计数。",
+			file: "search/multi-status.vue",
+		},
+		{
 			id: "expandable",
 			title: "展开单选与多选",
 			description:
@@ -97,8 +104,8 @@ export default {
 			{
 				name: "statusFilter",
 				description:
-					"状态分段筛选。表格里也可以不传该 prop，而在 `isOnlyForQuery` 列的 `filterable` 中写 `type: 'segmented'`；同 key 的普通搜索项会被忽略",
-				type: "`StatusFilterConfig`",
+					"状态分段筛选，支持传单个配置或配置数组。表格里也可以不传该 prop，而在多个 `isOnlyForQuery` 列的 `filterable` 中写 `type: 'segmented'`；同 key 的普通搜索项会被忽略",
+				type: "`StatusFilterConfig` | `StatusFilterConfig[]`",
 				default: "-",
 			},
 		],

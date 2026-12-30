@@ -1,5 +1,5 @@
 <template>
-	<div class="docs-page">
+	<div class="docs-page" :class="{ 'is-toc-collapsed': tocCollapsed }">
 		<article ref="articleRef" class="docs-article">
 			<div class="docs-breadcrumb">
 				<a href="#/">组件</a>
@@ -131,24 +131,51 @@
 			</nav>
 		</article>
 
-		<aside class="docs-toc">
-			<div class="docs-toc__title">本页目录</div>
-			<a
-				v-for="item in toc"
-				:key="item.id"
-				:href="`#${route.path}?anchor=${item.id}`"
-				:class="{ active: activeAnchor === item.id, 'is-sub': item.sub }"
-				@click.prevent="scrollTo(item.id)"
+		<aside class="docs-toc" :class="{ 'is-collapsed': tocCollapsed }">
+			<template v-if="!tocCollapsed">
+				<div class="docs-toc__header">
+					<div class="docs-toc__title">本页目录</div>
+					<button
+						type="button"
+						class="docs-toc__toggle"
+						title="收起本页目录"
+						aria-label="收起本页目录"
+						aria-expanded="true"
+						@click="toggleToc"
+					>
+						<MenuUnfoldOutlined />
+					</button>
+				</div>
+				<div class="docs-toc__links">
+					<a
+						v-for="item in toc"
+						:key="item.id"
+						:href="`#${route.path}?anchor=${item.id}`"
+						:class="{ active: activeAnchor === item.id, 'is-sub': item.sub }"
+						@click.prevent="scrollTo(item.id)"
+					>
+						{{ item.title }}
+					</a>
+				</div>
+			</template>
+			<button
+				v-else
+				type="button"
+				class="docs-toc__expand"
+				title="展开本页目录"
+				aria-label="展开本页目录"
+				aria-expanded="false"
+				@click="toggleToc"
 			>
-				{{ item.title }}
-			</a>
+				<MenuFoldOutlined />
+			</button>
 		</aside>
 	</div>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { InfoCircleOutlined } from "@antdv-next/icons";
+import { InfoCircleOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from "@antdv-next/icons";
 import ApiTable from "./ApiTable.vue";
 import DemoBlock from "./DemoBlock.vue";
 import MarkdownContent from "./MarkdownContent.vue";
@@ -162,6 +189,24 @@ const props = defineProps({
 
 const articleRef = ref(null);
 const activeAnchor = ref("");
+
+const TOC_STORAGE_KEY = "newbie-docs-toc-collapsed";
+const readTocCollapsed = () => {
+	try {
+		return window.localStorage.getItem(TOC_STORAGE_KEY) === "1";
+	} catch {
+		return false;
+	}
+};
+const tocCollapsed = ref(readTocCollapsed());
+const toggleToc = () => {
+	tocCollapsed.value = !tocCollapsed.value;
+	try {
+		window.localStorage.setItem(TOC_STORAGE_KEY, tocCollapsed.value ? "1" : "0");
+	} catch {
+		// ignore storage errors
+	}
+};
 
 const propRows = computed(
 	() =>

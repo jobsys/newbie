@@ -271,3 +271,60 @@ describe("NewbieTable 列宽拖拽", () => {
 		wrapper.unmount();
 	});
 });
+
+describe("NewbieTable 表头渲染（sorter / filters / tooltip / editable）", () => {
+	it("配置 sorter 与 filters 列时表头正确渲染排序与筛选控件，并保留 tooltip 与 editable 标记", async () => {
+		const wrapper = mountTable({
+			editable: true,
+			columns: [
+				{
+					title: "年龄",
+					dataIndex: "age",
+					key: "age",
+					sorter: (a, b) => a.age - b.age,
+					tooltip: "按周岁计算",
+					editable: true,
+				},
+				{
+					title: "状态",
+					dataIndex: "status",
+					key: "status",
+					filters: [
+						{ text: "正常", value: "normal" },
+						{ text: "停用", value: "disabled" },
+					],
+					onFilter: (value, record) => record.status === value,
+				},
+			],
+			dataSource: [
+				{ id: 1, age: 20, status: "normal" },
+				{ id: 2, age: 18, status: "disabled" },
+			],
+		});
+		await nextTick();
+		await nextTick();
+
+		const headers = wrapper.findAll("th.ant-table-cell");
+		const ageHeader = headers.find(h => h.text().includes("年龄"));
+		const statusHeader = headers.find(h => h.text().includes("状态"));
+
+		expect(ageHeader).toBeTruthy();
+		expect(ageHeader.find(".ant-table-column-sorters").exists()).toBe(true);
+		expect(ageHeader.find(".ant-table-column-sorter").exists()).toBe(true);
+		expect(ageHeader.find(".ant-table-column-sorter-up").exists()).toBe(true);
+		expect(ageHeader.find(".ant-table-column-sorter-down").exists()).toBe(true);
+		expect(ageHeader.find(".anticon-info-circle").exists()).toBe(true);
+		expect(ageHeader.find(".newbie-table-header-func").exists()).toBe(true);
+
+		expect(statusHeader).toBeTruthy();
+		expect(statusHeader.find(".ant-table-filter-trigger").exists()).toBe(true);
+
+		await ageHeader.trigger("click");
+		await nextTick();
+		const sortedRows = wrapper.findAll("tbody tr.ant-table-row");
+		expect(sortedRows[0].text()).toContain("18");
+		expect(sortedRows[1].text()).toContain("20");
+
+		wrapper.unmount();
+	});
+});

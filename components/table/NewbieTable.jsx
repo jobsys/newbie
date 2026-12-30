@@ -640,7 +640,7 @@ export default defineComponent({
 
 		/********** render helpers **********/
 
-		const renderHeaderCell = ({ column }) => {
+		const renderHeaderCell = ({ column, text, title }) => {
 			const tooltipElem = column.tooltip ? (
 				isFunction(column.tooltip) ? (
 					<Tooltip>
@@ -664,7 +664,7 @@ export default defineComponent({
 			return (
 				<div class={`newbie-table-header-wrapper ${funcElems.length ? "with-func" : ""}`}>
 					<div class={"newbie-table-header-title-wrapper"}>
-						<span>{column.title}</span>
+						<span>{text ?? title ?? column.title}</span>
 						{tooltipElem}
 					</div>
 					<div class={"newbie-table-header-func-wrapper"}>{funcElems}</div>

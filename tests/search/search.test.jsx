@@ -258,6 +258,110 @@ describe("NewbieSearch 回归", () => {
 		wrapper.unmount();
 	});
 
+	it("展开与收起折叠条件时切换过渡状态类", async () => {
+		const wrapper = mountSearch({
+			filterableColumns: Array.from({ length: 5 }, (_, index) => ({
+				key: `field-${index}`,
+				title: `字段${index}`,
+				type: "input",
+			})),
+		});
+		await nextTick();
+		await nextTick();
+
+		const overflow = wrapper.find(".newbie-search-overflow");
+		expect(overflow.exists()).toBe(true);
+		expect(overflow.classes()).toContain("is-collapsed");
+		expect(overflow.classes()).not.toContain("is-expanded");
+		expect(overflow.classes()).not.toContain("is-settled");
+		expect(overflow.attributes("aria-hidden")).toBe("true");
+
+		await wrapper.find(".newbie-search-toggle").trigger("click");
+		await nextTick();
+
+		expect(overflow.classes()).toContain("is-expanded");
+		expect(overflow.classes()).not.toContain("is-collapsed");
+		expect(overflow.attributes("aria-hidden")).toBe("false");
+
+		const expandEnd = Object.assign(new Event("transitionend"), {
+			propertyName: "grid-template-rows",
+		});
+		overflow.element.dispatchEvent(expandEnd);
+		await nextTick();
+		expect(overflow.classes()).toContain("is-settled");
+
+		await wrapper.find(".newbie-search-toggle").trigger("click");
+		await nextTick();
+		expect(overflow.classes()).not.toContain("is-expanded");
+		expect(overflow.classes()).not.toContain("is-settled");
+		expect(overflow.attributes("aria-hidden")).toBe("true");
+
+		const collapseEnd = Object.assign(new Event("transitionend"), {
+			propertyName: "grid-template-rows",
+		});
+		overflow.element.dispatchEvent(collapseEnd);
+		await nextTick();
+		expect(overflow.classes()).toContain("is-collapsed");
+
+		wrapper.unmount();
+	});
+
+	it("点击搜索按钮时自动收起已展开的搜索条件", async () => {
+		const wrapper = mountSearch({
+			filterableColumns: Array.from({ length: 5 }, (_, index) => ({
+				key: `field-${index}`,
+				title: `字段${index}`,
+				type: "input",
+			})),
+		});
+		await nextTick();
+		await nextTick();
+
+		await wrapper.find(".newbie-search-toggle").trigger("click");
+		await nextTick();
+		expect(wrapper.find(".newbie-search-toggle").attributes("aria-expanded")).toBe("true");
+		expect(wrapper.find(".newbie-search-overflow").classes()).toContain("is-expanded");
+
+		await wrapper.find(".newbie-search-operation .ant-btn-primary").trigger("click");
+		await nextTick();
+
+		expect(wrapper.emitted("search")).toBeTruthy();
+		expect(wrapper.find(".newbie-search-toggle").attributes("aria-expanded")).toBe("false");
+		expect(wrapper.find(".newbie-search-overflow").classes()).not.toContain("is-expanded");
+
+		wrapper.unmount();
+	});
+
+	it("autoQuery 触发搜索时不会收起已展开的搜索条件", async () => {
+		const wrapper = mountSearch({
+			autoQuery: true,
+			filterableColumns: Array.from({ length: 5 }, (_, index) => ({
+				key: `field-${index}`,
+				title: `字段${index}`,
+				type: "input",
+			})),
+		});
+		await nextTick();
+		await nextTick();
+
+		await wrapper.find(".newbie-search-toggle").trigger("click");
+		await nextTick();
+		expect(wrapper.find(".newbie-search-toggle").attributes("aria-expanded")).toBe("true");
+
+		await wrapper.find(".newbie-search-mask").trigger("click");
+		await nextTick();
+		await wrapper.find(".newbie-search-input-container input").setValue("abc");
+
+		await new Promise(resolve => setTimeout(resolve, 400));
+		await nextTick();
+
+		expect(wrapper.emitted("search")).toBeTruthy();
+		expect(wrapper.find(".newbie-search-toggle").attributes("aria-expanded")).toBe("true");
+		expect(wrapper.find(".newbie-search-overflow").classes()).toContain("is-expanded");
+
+		wrapper.unmount();
+	});
+
 	it("autoQuery 在条件变化后防抖触发搜索（F-016）", async () => {
 		const wrapper = mountSearch({
 			autoQuery: true,

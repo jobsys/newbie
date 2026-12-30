@@ -153,7 +153,7 @@ const render = (item, queryForm, itemState, context) => {
 	});
 
 	return (
-		<OnClickOutside onTrigger={onClosePanel}>
+		<OnClickOutside key={item.key} onTrigger={onClosePanel}>
 			<div
 				class={`newbie-search-item ${isHidden.value ? "hidden" : ""} ${searchProvider.maskClass || ""}`}
 			>

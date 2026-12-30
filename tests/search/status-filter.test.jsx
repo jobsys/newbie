@@ -48,7 +48,8 @@ describe("NewbieSearch 状态分段筛选", () => {
 
 		const status = wrapper.find(".newbie-search-status");
 		expect(status.exists()).toBe(true);
-		expect(status.element.style.gridColumn).toBe("span 2");
+		expect(wrapper.find(".newbie-search-top-row").exists()).toBe(true);
+		expect(wrapper.find(".newbie-search-status-group").exists()).toBe(true);
 		expect(status.text()).toContain("全部");
 		expect(status.text()).toContain("98");
 
@@ -91,7 +92,7 @@ describe("NewbieSearch 状态分段筛选", () => {
 		await nextTick();
 
 		expect(wrapper.find(".newbie-search-status").exists()).toBe(true);
-		expect(wrapper.find(".newbie-search-status").element.style.gridColumn).toBe("span 1");
+		expect(wrapper.find(".newbie-search-status-group").exists()).toBe(true);
 
 		// segmented 列不再渲染成普通搜索项
 		expect(wrapper.findAll(".newbie-search-item").length).toBe(1);
@@ -220,7 +221,7 @@ describe("NewbieSearch 状态分段筛选", () => {
 		await nextTick();
 
 		// jsdom 无容器宽度，默认 4 列；span 2 + 操作区 2 占满首行
-		expect(wrapper.find(".newbie-search-status").element.style.gridColumn).toBe("span 2");
+		expect(wrapper.find(".newbie-search-top-row .newbie-search-operation").exists()).toBe(true);
 		expect(wrapper.findAll(".newbie-search-item:not(.hidden)").length).toBe(4);
 		expect(wrapper.findAll(".newbie-search-item.hidden").length).toBe(1);
 		expect(wrapper.find(".newbie-search-toggle").exists()).toBe(true);
@@ -341,6 +342,261 @@ describe("NewbieSearch 状态分段筛选", () => {
 		await nextTick();
 		expect(hoverPill.classes()).not.toContain("is-visible");
 
+		wrapper.unmount();
+	});
+
+	it("statusFilter 支持数组配置多组分段，各自输出查询并在清空后重置", async () => {
+		const wrapper = mountSearch({
+			statusFilter: [
+				{
+					key: "status",
+					span: 2,
+					options: statusOptions,
+				},
+				{
+					key: "channel",
+					span: 2,
+					options: [
+						{ label: "全部渠道", value: "" },
+						{ label: "Web", value: "web" },
+						{ label: "App", value: "app" },
+					],
+				},
+			],
+		});
+		await nextTick();
+
+		expect(wrapper.findAll(".newbie-search-status").length).toBe(2);
+
+		await clickStatus(wrapper, "已发送");
+		await clickStatus(wrapper, "Web");
+
+		const vm = wrapper.findComponent(NewbieSearch).vm;
+		expect(vm.getSearch().newbieQuery).toEqual({
+			status: { condition: "equal", type: "select", value: "sent" },
+			channel: { condition: "equal", type: "select", value: "web" },
+		});
+
+		const clearButton = wrapper
+			.findAll(".newbie-search-operation button")
+			.find(button => button.find(".anticon-clear").exists());
+		await clearButton.trigger("click");
+		await nextTick();
+
+		expect(vm.getSearch().newbieQuery).toEqual({});
+		wrapper.unmount();
+	});
+
+	it("filterableColumns 支持多个 type: 'segmented' 项且不进入普通搜索项", async () => {
+		const wrapper = mountSearch({
+			filterableColumns: [
+				{ key: "name", title: "姓名", type: "input" },
+				{
+					key: "status",
+					title: "状态",
+					type: "segmented",
+					options: [
+						{ label: "全部", value: "" },
+						{ label: "已支付", value: "paid" },
+					],
+				},
+				{
+					key: "channel",
+					title: "渠道",
+					type: "segmented",
+					options: [
+						{ label: "全部渠道", value: "" },
+						{ label: "小程序", value: "miniapp" },
+					],
+				},
+			],
+		});
+		await nextTick();
+
+		expect(wrapper.findAll(".newbie-search-status").length).toBe(2);
+		expect(wrapper.findAll(".newbie-search-item").length).toBe(1);
+
+		await clickStatus(wrapper, "已支付");
+		await clickStatus(wrapper, "小程序");
+
+		expect(wrapper.findComponent(NewbieSearch).vm.getSearch().newbieQuery).toEqual({
+			status: { condition: "equal", type: "select", value: "paid" },
+			channel: { condition: "equal", type: "select", value: "miniapp" },
+		});
+
+		wrapper.unmount();
+	});
+
+	it("多组分段 countRequest 互相联动但切换自身不重复请求", async () => {
+		const statusCountRequest = vi.fn(async () => ({
+			total: 10,
+			counts: { sent: 6, draft: 4 },
+		}));
+		const channelCountRequest = vi.fn(async () => ({
+			total: 10,
+			counts: { web: 7, app: 3 },
+		}));
+
+		const wrapper = mountSearch({
+			statusFilter: [
+				{
+					key: "status",
+					options: statusOptions,
+					countRequest: statusCountRequest,
+				},
+				{
+					key: "channel",
+					options: [
+						{ label: "全部渠道", value: "" },
+						{ label: "Web", value: "web" },
+						{ label: "App", value: "app" },
+					],
+					countRequest: channelCountRequest,
+				},
+			],
+		});
+		await nextTick();
+		await flushPromises();
+
+		expect(statusCountRequest).toHaveBeenCalledTimes(1);
+		expect(channelCountRequest).toHaveBeenCalledTimes(1);
+
+		// 切换 status：status 自身不重请求，channel 收到带 status 的 query 并重新计数
+		await clickStatus(wrapper, "已发送");
+		await flushPromises();
+
+		expect(statusCountRequest).toHaveBeenCalledTimes(1);
+		expect(channelCountRequest).toHaveBeenCalledTimes(2);
+		expect(channelCountRequest.mock.calls[1][0].query.status?.value).toBe("sent");
+		expect(channelCountRequest.mock.calls[1][0].query.channel).toBeUndefined();
+
+		wrapper.unmount();
+	});
+
+	it("多组分段占满首行时操作区换行，搜索项按整行折叠", async () => {
+		const wrapper = mountSearch({
+			statusFilter: [
+				{ key: "status", span: 2, options: statusOptions },
+				{
+					key: "channel",
+					span: 2,
+					options: [
+						{ label: "全部渠道", value: "" },
+						{ label: "Web", value: "web" },
+					],
+				},
+			],
+			filterableColumns: Array.from({ length: 5 }, (_, index) => ({
+				key: `field-${index}`,
+				title: `字段${index}`,
+				type: "input",
+			})),
+		});
+		await nextTick();
+		await nextTick();
+
+		expect(wrapper.find(".newbie-search-operation").element.style.gridColumn).toBe("1 / -1");
+		expect(wrapper.findAll(".newbie-search-item:not(.hidden)").length).toBe(4);
+		expect(wrapper.findAll(".newbie-search-item.hidden").length).toBe(1);
+		expect(wrapper.find(".newbie-search-toggle").exists()).toBe(true);
+
+		wrapper.unmount();
+	});
+
+	it("宽屏下多组分段紧贴排列，空余宽度放搜索项，操作区固定在首行右上角", async () => {
+		const rectSpy = vi
+			.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+			.mockImplementation(function () {
+				if (this.classList?.contains("newbie-search-form-wrapper")) {
+					return { width: 1200, height: 40, top: 0, left: 0, right: 1200, bottom: 40 };
+				}
+				if (this.classList?.contains("newbie-search-status-group")) {
+					return { width: 520, height: 36, top: 0, left: 0, right: 520, bottom: 36 };
+				}
+				if (this.classList?.contains("newbie-search-operation")) {
+					return { width: 210, height: 32, top: 0, left: 0, right: 210, bottom: 32 };
+				}
+				return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+			});
+
+		const wrapper = mountSearch({
+			statusFilter: [
+				{ key: "status", options: statusOptions },
+				{
+					key: "channel",
+					options: [
+						{ label: "全部渠道", value: "" },
+						{ label: "Web", value: "web" },
+					],
+				},
+			],
+			filterableColumns: Array.from({ length: 4 }, (_, index) => ({
+				key: `field-${index}`,
+				title: `字段${index}`,
+				type: "input",
+			})),
+		});
+		await nextTick();
+		await nextTick();
+
+		const topRow = wrapper.find(".newbie-search-top-row");
+		expect(topRow.exists()).toBe(true);
+		expect(topRow.findAll(".newbie-search-status-group .newbie-search-status").length).toBe(2);
+		expect(topRow.findAll(".newbie-search-top-fields .newbie-search-item").length).toBe(1);
+		expect(topRow.find(".newbie-search-operation").exists()).toBe(true);
+		expect(wrapper.find(".newbie-search-overflow .newbie-search-item").exists()).toBe(true);
+
+		rectSpy.mockRestore();
+		wrapper.unmount();
+	});
+
+	it("临界宽度下含展开按钮与不含展开按钮不会引发首行排布震荡", async () => {
+		const rectSpy = vi
+			.spyOn(HTMLElement.prototype, "getBoundingClientRect")
+			.mockImplementation(function () {
+				if (this.classList?.contains("newbie-search-form-wrapper")) {
+					return { width: 1050, height: 40, top: 0, left: 0, right: 1050, bottom: 40 };
+				}
+				if (this.classList?.contains("newbie-search-status-group")) {
+					return { width: 560, height: 36, top: 0, left: 0, right: 560, bottom: 36 };
+				}
+				if (this.classList?.contains("newbie-search-operation")) {
+					const hasToggle = Boolean(this.querySelector(".newbie-search-toggle"));
+					const width = hasToggle ? 275 : 165;
+					return { width, height: 32, top: 0, left: 0, right: width, bottom: 32 };
+				}
+				if (this.classList?.contains("newbie-search-toggle")) {
+					return { width: 102, height: 32, top: 0, left: 0, right: 102, bottom: 32 };
+				}
+				return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
+			});
+
+		const wrapper = mountSearch({
+			statusFilter: [
+				{ key: "status", options: statusOptions },
+				{
+					key: "channel",
+					options: [
+						{ label: "全部渠道", value: "" },
+						{ label: "Web", value: "web" },
+					],
+				},
+			],
+			filterableColumns: Array.from({ length: 4 }, (_, index) => ({
+				key: `field-${index}`,
+				title: `字段${index}`,
+				type: "input",
+			})),
+		});
+		await nextTick();
+		await new Promise(resolve => setTimeout(resolve, 50));
+		await nextTick();
+
+		expect(wrapper.find(".newbie-search-top-fields").exists()).toBe(false);
+		expect(wrapper.findAll(".newbie-search-item:not(.hidden)").length).toBe(4);
+		expect(wrapper.find(".newbie-search-toggle").exists()).toBe(false);
+
+		rectSpy.mockRestore();
 		wrapper.unmount();
 	});
 });

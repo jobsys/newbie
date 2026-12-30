@@ -49,14 +49,119 @@
 
 				// OnClickOutside 会额外包一层无类名 div，让它不参与网格布局，
 				// 否则隐藏的搜索项会留下 0 高度的空网格行和行间距。
-				// 状态栏自己就是网格项，不能被 display: contents 拍平。
-				> div:not(.newbie-search-operation):not(.newbie-search-status) {
+				// 状态栏、首行容器与折叠区自己就是网格项，不能被 display: contents 拍平。
+				> div:not(.newbie-search-operation):not(.newbie-search-status):not(.newbie-search-overflow):not(.newbie-search-top-row) {
 					display: contents;
+				}
+
+				// 有状态分段时首行按内容宽度紧凑排布，消除网格整列留白，操作区固定在右上角
+				.newbie-search-top-row {
+					grid-column: 1 / -1;
+					display: flex;
+					align-items: flex-end;
+					flex-wrap: nowrap;
+					min-width: 0;
+
+					.newbie-search-status-group {
+						display: flex;
+						flex-wrap: wrap;
+						align-items: center;
+						gap: 8px 10px;
+						flex-shrink: 0;
+						max-width: 100%;
+						min-width: 0;
+					}
+
+					.newbie-search-top-fields {
+						display: flex;
+						align-items: flex-end;
+						flex: 1;
+						min-width: 0;
+
+						> div {
+							display: contents;
+						}
+
+						.newbie-search-item {
+							flex: 1 1 0;
+							min-width: 0;
+							max-width: 380px;
+						}
+					}
+
+					.newbie-search-operation {
+						flex-shrink: 0;
+						margin-left: auto;
+					}
+				}
+
+				.newbie-search-overflow {
+					grid-column: 1 / -1;
+					display: grid;
+					grid-template-rows: 0fr;
+					margin-top: -10px;
+					opacity: 0;
+					pointer-events: none;
+					transition:
+						grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+						margin-top 260ms cubic-bezier(0.22, 1, 0.36, 1),
+						opacity 200ms ease;
+
+					.newbie-search-overflow-inner {
+						overflow: hidden;
+						min-height: 0;
+					}
+
+					.newbie-search-overflow-grid {
+						display: grid;
+						align-items: start;
+						row-gap: 10px;
+						transform: translateY(-6px);
+						transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+
+						> div {
+							display: contents;
+						}
+					}
+
+					// 折叠区内的搜索项需保留在布局中，由 grid-template-rows 做平滑过渡
+					.newbie-search-item.hidden {
+						display: block;
+					}
+
+					&.is-collapsed {
+						visibility: hidden;
+					}
+
+					&.is-expanded {
+						grid-template-rows: 1fr;
+						margin-top: 0;
+						opacity: 1;
+						pointer-events: auto;
+
+						.newbie-search-overflow-grid {
+							transform: translateY(0);
+						}
+					}
+
+					&.is-settled {
+						.newbie-search-overflow-inner {
+							overflow: visible;
+						}
+					}
+				}
+
+				@media (prefers-reduced-motion: reduce) {
+					.newbie-search-overflow,
+					.newbie-search-overflow-grid {
+						transition: none;
+					}
 				}
 
 				.newbie-search-status {
 					display: flex;
 					align-items: center;
+					max-width: 100%;
 					min-width: 0;
 					min-height: var(--newbie-search-control-height);
 					// 选项超过所占列宽时横向滚动，不撑破网格

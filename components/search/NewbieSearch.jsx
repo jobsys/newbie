@@ -93,6 +93,36 @@ const normalizeStatusCounts = (result, allValue) => {
 	return counts;
 };
 
+const getStatusKey = (config, index = 0) =>
+	config?.key || (index === 0 ? "status" : `status_${index}`);
+
+const resolveStatusDefault = item => {
+	const { config, options } = item;
+	let value = config.defaultValue;
+	if (isFunction(value)) {
+		value = value();
+	}
+
+	const matched = options.find(option => option.value === value);
+	return matched ? matched.value : options[0]?.value;
+};
+
+const renderStatusLabel = (config, option) => {
+	const labelRender = config?.labelRender;
+	if (isFunction(labelRender)) return labelRender(option);
+
+	const count = toCount(option?.count);
+
+	return (
+		<span class={"newbie-search-status-label"}>
+			<span class={"newbie-search-status-text"}>{option?.label}</span>
+			{isUndefined(count) ? null : (
+				<span class={"newbie-search-status-count"}>{count}</span>
+			)}
+		</span>
+	);
+};
+
 export default defineComponent({
 	name: "NewbieSearch",
 	props: {
@@ -147,14 +177,14 @@ export default defineComponent({
 		persistence: { type: [Boolean, String, Object], default: false },
 
 		/**
-		 * 状态分段筛选
-		 * - 直接使用：传入 { key, options, span, ... }
-		 * - 表格列：给 isOnlyForQuery 列的 filterable 设置 type: 'segmented'，由内部自动识别
+		 * 状态分段筛选（支持单个配置或配置数组）
+		 * - 直接使用：传入 { key, options, span, ... } 或其数组
+		 * - 表格列：给 isOnlyForQuery 列的 filterable 设置 type: 'segmented'，由内部自动识别（支持多个）
 		 * - options 支持 { label, value, count }，count 可由 counts / countRequest 异步补全
 		 * - 与状态 key 相同的普通搜索项会被忽略，避免重复渲染
-		 * @type {StatusFilterConfig|undefined}
+		 * @type {StatusFilterConfig|StatusFilterConfig[]|undefined}
 		 */
-		statusFilter: { type: Object, default: undefined },
+		statusFilter: { type: [Object, Array], default: undefined },
 	},
 	emits: [
 		/**
@@ -191,14 +221,24 @@ export default defineComponent({
 			isFormExpanded: false, //是否已经展开
 			overflowCount: 0, //折叠时隐藏的搜索项数量
 
-			statusCounts: {}, //状态分段的计数（来自 countRequest）
-			statusCountsKey: null, //计数对应的状态字段，切换字段时丢弃旧计数
-			statusCountsLoading: false, //状态计数是否正在加载
+			statusCounts: {}, //状态分段的计数（按字段 key 存放，来自 countRequest）
+			statusCountsLoading: {}, //状态计数是否正在加载（按字段 key 存放）
 		});
 
 		const formWrapperRef = ref();
-		const statusRef = ref();
-		const statusTrackRef = ref(null);
+		const statusGroupRef = ref(null);
+		const statusRefs = new Map();
+		const statusTrackRefs = new Map();
+
+		const setStatusRef = (key, el) => {
+			if (el) statusRefs.set(key, el);
+			else statusRefs.delete(key);
+		};
+
+		const setStatusTrackRef = (key, el) => {
+			if (el) statusTrackRefs.set(key, el);
+			else statusTrackRefs.delete(key);
+		};
 
 		/********** 自适应列布局 **********/
 
@@ -209,6 +249,8 @@ export default defineComponent({
 		const ACTION_COLUMNS = 2;
 
 		const columnCount = ref(4);
+		const topRowFieldCount = ref(0);
+		const statusOperationSameRow = ref(true);
 
 		const gapSize = computed(() => {
 			if (typeof props.gutter === "number") return `${props.gutter}px`;
@@ -241,23 +283,35 @@ export default defineComponent({
 
 		/********** 状态分段筛选 **********/
 
-		// 显式 statusFilter 优先；否则从 filterableColumns 里找 type: 'segmented' 的项（表格列配置走这里）
-		const statusConfig = computed(() => {
-			if (props.statusFilter) return props.statusFilter;
+		// 显式 statusFilter 优先，再补充 filterableColumns 中未重复 key 的 type: 'segmented' 项
+		const statusConfigs = computed(() => {
+			const explicit = isArray(props.statusFilter)
+				? props.statusFilter.filter(Boolean)
+				: props.statusFilter
+					? [props.statusFilter]
+					: [];
 
-			return resolveColumns(props.filterableColumns).find(isStatusItem) || null;
+			const fromColumns = resolveColumns(props.filterableColumns).filter(isStatusItem);
+			const result = [];
+			const seenKeys = new Set();
+
+			[...explicit, ...fromColumns].forEach(config => {
+				const key = getStatusKey(config, result.length);
+				if (seenKeys.has(key)) return;
+				seenKeys.add(key);
+				result.push(config);
+			});
+
+			return result;
 		});
 
-		const statusKey = computed(() => statusConfig.value?.key || "status");
-
-		const statusAllValue = computed(() => {
-			const allValue = statusConfig.value?.allValue;
-			return isUndefined(allValue) ? STATUS_DEFAULT_ALL_VALUE : allValue;
-		});
+		const statusKeySet = computed(
+			() => new Set(statusConfigs.value.map((config, index) => getStatusKey(config, index)))
+		);
 
 		// 优先级：countRequest 返回值 > statusFilter.counts > option.count
-		const pickCount = value => {
-			const candidates = [state.statusCounts?.[value], statusConfig.value?.counts?.[value]];
+		const pickCount = (key, config, value) => {
+			const candidates = [state.statusCounts?.[key]?.[value], config?.counts?.[value]];
 			for (const candidate of candidates) {
 				const count = toCount(candidate);
 				if (!isUndefined(count)) return count;
@@ -265,39 +319,66 @@ export default defineComponent({
 			return undefined;
 		};
 
-		const statusOptions = computed(() => {
-			const config = statusConfig.value;
-			if (!config) return [];
+		const statusHovers = reactive({});
+		const statusAutoSpans = reactive({});
 
-			const allValue = statusAllValue.value;
+		const getStatusHover = key => {
+			if (!statusHovers[key]) {
+				statusHovers[key] = reactive({
+					left: 0,
+					top: 0,
+					width: 0,
+					height: 0,
+					visible: false,
+					animated: false,
+				});
+			}
+			return statusHovers[key];
+		};
 
-			return normalizeOptions(config.options).map(option => {
-				const value =
-					isNull(option.value) || isUndefined(option.value) ? allValue : option.value;
-				const count = pickCount(value) ?? toCount(option.count);
+		const statusItems = computed(() =>
+			statusConfigs.value
+				.map((config, index) => {
+					const key = getStatusKey(config, index);
+					const allValue = isUndefined(config.allValue)
+						? STATUS_DEFAULT_ALL_VALUE
+						: config.allValue;
+					const options = normalizeOptions(config.options).map(option => {
+						const value =
+							isNull(option.value) || isUndefined(option.value)
+								? allValue
+								: option.value;
+						const count = pickCount(key, config, value) ?? toCount(option.count);
 
-				return { ...option, value, count };
-			});
-		});
+						return { ...option, value, count };
+					});
 
-		const statusValue = computed(() => {
-			const value = state.queryForm[statusKey.value]?.value;
+					if (!options.length) return null;
+
+					const configured = Number(config.span);
+					const requested = Number.isFinite(configured)
+						? Math.max(STATUS_MIN_SPAN, Math.floor(configured))
+						: (statusAutoSpans[key] ?? STATUS_MIN_SPAN);
+
+					return {
+						key,
+						config,
+						allValue,
+						shape: config.inputProps?.shape || "round",
+						options,
+						span: Math.min(requested, columnCount.value),
+					};
+				})
+				.filter(Boolean)
+		);
+
+		const getStatusValue = key => {
+			const value = state.queryForm[key]?.value;
 			return isArray(value) ? value[0] : value;
-		});
+		};
 
-		const statusShape = computed(() => statusConfig.value?.inputProps?.shape || "round");
-
-		const statusHover = reactive({
-			left: 0,
-			top: 0,
-			width: 0,
-			height: 0,
-			visible: false,
-			animated: false,
-		});
-
-		const showStatusHoverForTarget = target => {
-			const wrap = statusTrackRef.value;
+		const showStatusHoverForTarget = (key, target) => {
+			const wrap = statusTrackRefs.get(key);
 			if (!wrap || typeof Element === "undefined" || !(target instanceof Element)) return;
 			const item = target.closest(".ant-segmented-item:not(.ant-segmented-item-disabled)");
 			if (!item || !wrap.contains(item)) return;
@@ -306,124 +387,105 @@ export default defineComponent({
 			const itemBox = item.getBoundingClientRect();
 			const left = itemBox.left - wrapBox.left;
 			const top = itemBox.top - wrapBox.top;
+			const hover = getStatusHover(key);
 
-			if (!statusHover.visible) {
-				statusHover.animated = false;
-				statusHover.left = left;
-				statusHover.top = top;
-				statusHover.width = itemBox.width;
-				statusHover.height = itemBox.height;
-				statusHover.visible = true;
+			if (!hover.visible) {
+				hover.animated = false;
+				hover.left = left;
+				hover.top = top;
+				hover.width = itemBox.width;
+				hover.height = itemBox.height;
+				hover.visible = true;
 				return;
 			}
 
-			statusHover.animated = true;
-			statusHover.left = left;
-			statusHover.top = top;
-			statusHover.width = itemBox.width;
-			statusHover.height = itemBox.height;
+			hover.animated = true;
+			hover.left = left;
+			hover.top = top;
+			hover.width = itemBox.width;
+			hover.height = itemBox.height;
 		};
 
-		const hideStatusHover = () => {
-			statusHover.visible = false;
+		const hideStatusHover = key => {
+			if (statusHovers[key]) statusHovers[key].visible = false;
 		};
 
-		const onStatusPointerOver = event => {
+		const onStatusPointerOver = (key, event) => {
 			if (event.pointerType === "touch") return;
-			showStatusHoverForTarget(event.target);
+			showStatusHoverForTarget(key, event.target);
 		};
 
-		const onStatusFocusIn = event => {
-			showStatusHoverForTarget(event.target);
+		const onStatusFocusIn = (key, event) => {
+			showStatusHoverForTarget(key, event.target);
 		};
 
-		const onStatusFocusOut = event => {
-			if (event.relatedTarget && statusTrackRef.value?.contains(event.relatedTarget)) return;
-			hideStatusHover();
+		const onStatusFocusOut = (key, event) => {
+			if (event.relatedTarget && statusTrackRefs.get(key)?.contains(event.relatedTarget)) return;
+			hideStatusHover(key);
 		};
 
 		// 状态栏未配置 span 时按内容宽度折算成整列：宁可多占一整列，也不让后面的
 		// 搜索项从半列处开始，破坏网格的列对齐
-		const statusAutoSpan = ref(STATUS_MIN_SPAN);
-
-		const measureStatusSpan = () => {
-			const root = statusRef.value;
+		const measureStatusSpans = () => {
 			const wrapper = formWrapperRef.value;
-			if (!root || !wrapper) return;
+			if (!wrapper) return;
 
-			const segmented =
-				root.querySelector(".newbie-search-status-track") ||
-				root.querySelector(".ant-segmented");
-			const width = segmented?.getBoundingClientRect?.().width || segmented?.scrollWidth || 0;
 			const containerWidth = wrapper.getBoundingClientRect?.().width || 0;
-			if (width <= 0 || containerWidth <= 0) return;
+			if (containerWidth <= 0) return;
 
 			const gap = parseFloat(props.gutter) || 0;
 			const columns = Math.max(1, columnCount.value);
 			const columnWidth = (containerWidth - (columns - 1) * gap) / columns;
-			const span = Math.min(
-				columns,
-				Math.max(STATUS_MIN_SPAN, Math.ceil((width + gap) / Math.max(1, columnWidth + gap)))
-			);
 
-			if (span !== statusAutoSpan.value) statusAutoSpan.value = span;
+			statusItems.value.forEach(({ key }) => {
+				const root = statusRefs.get(key);
+				if (!root) return;
+
+				const segmented =
+					root.querySelector(".newbie-search-status-track") ||
+					root.querySelector(".ant-segmented");
+				const width =
+					segmented?.getBoundingClientRect?.().width || segmented?.scrollWidth || 0;
+				if (width <= 0) return;
+
+				const span = Math.min(
+					columns,
+					Math.max(
+						STATUS_MIN_SPAN,
+						Math.ceil((width + gap) / Math.max(1, columnWidth + gap))
+					)
+				);
+
+				if (span !== statusAutoSpans[key]) statusAutoSpans[key] = span;
+			});
 		};
 
-		// 状态栏占用的网格列数：显式 span 优先，否则按内容宽度自动取整列；窄屏不超总列数
-		const statusSpan = computed(() => {
-			if (!statusConfig.value || !statusOptions.value.length) return 0;
+		// 统计状态栏占用的行数与末行已占列数，兼容多组 segmented 换行场景
+		const statusLayout = computed(() => {
+			if (!statusItems.value.length) return { rowCount: 0, lastRowUsed: 0 };
 
-			const configured = Number(statusConfig.value.span);
-			const requested = Number.isFinite(configured)
-				? Math.max(STATUS_MIN_SPAN, Math.floor(configured))
-				: statusAutoSpan.value;
+			const columns = Math.max(1, columnCount.value);
+			let rowCount = 1;
+			let lastRowUsed = 0;
 
-			return Math.min(requested, columnCount.value);
+			statusItems.value.forEach(item => {
+				const span = Math.min(item.span, columns);
+				if (lastRowUsed > 0 && lastRowUsed + span > columns) {
+					rowCount += 1;
+					lastRowUsed = span;
+				} else {
+					lastRowUsed += span;
+				}
+			});
+
+			return { rowCount, lastRowUsed };
 		});
 
-		// 操作区留在首行的前提：状态栏 + 操作区能放进同一行
+		// 操作区留在首行的前提：无状态栏时看列数，有状态栏时按实测/列宽结果
 		const operationSameRow = computed(() => {
-			if (columnCount.value <= ACTION_COLUMNS) return false;
-			if (statusSpan.value > 0) {
-				return statusSpan.value + ACTION_COLUMNS <= columnCount.value;
-			}
-			return true;
+			if (!statusItems.value.length) return columnCount.value > ACTION_COLUMNS;
+			return statusOperationSameRow.value;
 		});
-
-		const statusStyle = computed(() => ({
-			gridColumn: `span ${statusSpan.value}`,
-			alignSelf: "end",
-		}));
-
-		const resolveStatusDefault = () => {
-			const config = statusConfig.value;
-			if (!config) return undefined;
-
-			const options = statusOptions.value;
-			let value = config.defaultValue;
-			if (isFunction(value)) {
-				value = value();
-			}
-
-			const matched = options.find(option => option.value === value);
-			return matched ? matched.value : options[0]?.value;
-		};
-
-		const renderStatusLabel = option => {
-			const labelRender = statusConfig.value?.labelRender;
-			if (isFunction(labelRender)) return labelRender(option);
-
-			const count = toCount(option?.count);
-
-			return (
-				<span class={"newbie-search-status-label"}>
-					<span class={"newbie-search-status-text"}>{option?.label}</span>
-					{isUndefined(count) ? null : (
-						<span class={"newbie-search-status-count"}>{count}</span>
-					)}
-				</span>
-			);
-		};
 
 		//带有 between 的搜索项则初始化为 [null, null]
 		const betweenKeys = new Set(["number", "date"]);
@@ -460,9 +522,36 @@ export default defineComponent({
 
 		/********** 状态计数 **********/
 
-		let countRequestId = 0;
-		let countAbortController = null;
-		let lastCountSignature = null;
+		const countMetaByKey = new Map();
+
+		const getCountMeta = key => {
+			if (!countMetaByKey.has(key)) {
+				countMetaByKey.set(key, {
+					requestId: 0,
+					abortController: null,
+					lastSignature: null,
+				});
+			}
+			return countMetaByKey.get(key);
+		};
+
+		const cleanupRemovedStatusCounts = activeKeys => {
+			for (const [key, meta] of countMetaByKey.entries()) {
+				if (activeKeys.has(key)) continue;
+				meta.requestId += 1;
+				meta.abortController?.abort();
+				countMetaByKey.delete(key);
+			}
+			Object.keys(state.statusCounts).forEach(key => {
+				if (!activeKeys.has(key)) delete state.statusCounts[key];
+			});
+			Object.keys(state.statusCountsLoading).forEach(key => {
+				if (!activeKeys.has(key)) delete state.statusCountsLoading[key];
+			});
+			Object.keys(statusAutoSpans).forEach(key => {
+				if (!activeKeys.has(key)) delete statusAutoSpans[key];
+			});
+		};
 
 		const stableStringify = value => {
 			if (isArray(value)) return `[${value.map(item => stableStringify(item)).join(",")}]`;
@@ -475,47 +564,48 @@ export default defineComponent({
 			return JSON.stringify(value) ?? "null";
 		};
 
-		async function requestStatusCounts(query, force = false) {
-			const config = statusConfig.value;
-			if (!config || !isFunction(config.countRequest) || !statusOptions.value.length) {
+		async function requestStatusCountsForItem(item, query, force = false) {
+			const { key, config, allValue, options } = item;
+			if (!isFunction(config.countRequest) || !options.length) {
 				return null;
 			}
 
 			const baseQuery = { ...query };
-			delete baseQuery[statusKey.value];
+			delete baseQuery[key];
 
-			// 状态本身不参与计数：只发生状态切换时，签名不变，不重复请求
+			// 自身状态不参与自身计数：只切换自己时签名不变，不重复请求；其他分段变化会触发重算
+			const meta = getCountMeta(key);
 			const signature = stableStringify(baseQuery);
-			if (!force && signature === lastCountSignature) return null;
+			if (!force && signature === meta.lastSignature) return null;
 
-			lastCountSignature = signature;
+			meta.lastSignature = signature;
 
-			countAbortController?.abort();
+			meta.abortController?.abort();
 			const controller = typeof AbortController === "undefined" ? null : new AbortController();
-			countAbortController = controller;
+			meta.abortController = controller;
 
-			const requestId = ++countRequestId;
-			state.statusCountsLoading = true;
+			const requestId = ++meta.requestId;
+			state.statusCountsLoading[key] = true;
 
 			try {
 				const result = await config.countRequest({
 					query: baseQuery,
 					queryForm: state.queryForm,
-					statusKey: statusKey.value,
-					allValue: statusAllValue.value,
-					options: statusOptions.value,
+					statusKey: key,
+					allValue,
+					options,
 					signal: controller?.signal,
 				});
 
-				if (requestId !== countRequestId) return null;
+				if (requestId !== meta.requestId) return null;
 
-				state.statusCounts = normalizeStatusCounts(result, statusAllValue.value);
-				return state.statusCounts;
+				state.statusCounts[key] = normalizeStatusCounts(result, allValue);
+				return state.statusCounts[key];
 			} catch (error) {
-				if (requestId !== countRequestId) return null;
+				if (requestId !== meta.requestId) return null;
 
 				// 失败不保留签名，下一次搜索可以重试
-				lastCountSignature = null;
+				meta.lastSignature = null;
 				if (isFunction(config.onCountError)) {
 					config.onCountError(error);
 				} else {
@@ -523,15 +613,29 @@ export default defineComponent({
 				}
 				return null;
 			} finally {
-				if (requestId === countRequestId) {
-					state.statusCountsLoading = false;
-					countAbortController = null;
+				if (requestId === meta.requestId) {
+					state.statusCountsLoading[key] = false;
+					meta.abortController = null;
 				}
 			}
 		}
 
+		async function requestStatusCounts(query, force = false) {
+			const targets = statusItems.value.filter(item => isFunction(item.config.countRequest));
+			if (!targets.length) return null;
+
+			await Promise.all(
+				targets.map(item => requestStatusCountsForItem(item, query, force))
+			);
+
+			if (statusItems.value.length === 1) {
+				return state.statusCounts[statusItems.value[0].key] ?? null;
+			}
+			return { ...state.statusCounts };
+		}
+
 		function refreshStatusCounts(force = true) {
-			if (!isFunction(statusConfig.value?.countRequest) || !statusOptions.value.length) {
+			if (!statusItems.value.some(item => isFunction(item.config.countRequest))) {
 				return Promise.resolve(null);
 			}
 
@@ -565,11 +669,15 @@ export default defineComponent({
 		onUnmounted(() => {
 			stopConditionWatchers();
 			clearAutoQueryTimer();
+			clearOverflowTimer();
 			resizeObserver?.disconnect();
 			if (overflowFrame !== null) cancelAnimationFrame(overflowFrame);
 
-			countRequestId += 1;
-			countAbortController?.abort();
+			for (const meta of countMetaByKey.values()) {
+				meta.requestId += 1;
+				meta.abortController?.abort();
+			}
+			countMetaByKey.clear();
 		});
 
 		/**
@@ -581,17 +689,10 @@ export default defineComponent({
 			const fieldColumns = [];
 			const sortColumns = [];
 			const defaultSortKeys = [];
-			const status = statusConfig.value;
+			const activeStatusKeys = statusKeySet.value;
 
-			// 状态字段切换时丢弃上一组计数，避免相同 value 串到新字段上
-			const nextCountKey = status ? statusKey.value : null;
-			if (state.statusCountsKey !== nextCountKey) {
-				state.statusCounts = {};
-				state.statusCountsKey = nextCountKey;
-				lastCountSignature = null;
-				countRequestId += 1;
-				countAbortController?.abort();
-			}
+			// 字段切换或移除时清理已失效状态栏的计数与请求状态
+			cleanupRemovedStatusCounts(activeStatusKeys);
 
 			// 内存层始终恢复；只有 restore=auto 时才自动套用 localStorage 冷数据
 			const snapshot = persist.value
@@ -605,7 +706,7 @@ export default defineComponent({
 				const item = cloneDeep(column);
 
 				// 状态分段不进入普通搜索项网格：显式配置优先，否则由 segmented 列提供
-				if (status && (isStatusItem(item) || item.key === statusKey.value)) {
+				if (activeStatusKeys.size && (isStatusItem(item) || activeStatusKeys.has(item.key))) {
 					return;
 				}
 
@@ -699,27 +800,29 @@ export default defineComponent({
 			});
 
 			// 状态分段先写默认值，再由快照覆盖；快照里的旧值会在下面校验
-			if (status && statusOptions.value.length) {
-				form[statusKey.value] = {
-					value: resolveStatusDefault(),
+			statusItems.value.forEach(item => {
+				form[item.key] = {
+					value: resolveStatusDefault(item),
 					type: STATUS_ITEM_TYPE,
-					condition: status.condition || status.defaultCondition || "equal",
+					condition: item.config.condition || item.config.defaultCondition || "equal",
 				};
-			}
+			});
 
 			// 快照保存的是表单态，直接覆盖默认值与条件，不再按类型猜测值结构
 			applySearchSnapshot(snapshot, form);
 
 			// 选项可能已经变化（或旧版本存的是数组），非法值回落到默认项
-			if (status && form[statusKey.value]) {
-				const field = form[statusKey.value];
-				const rawValue = isArray(field.value) ? field.value[0] : field.value;
-				const matched = statusOptions.value.find(option => option.value === rawValue);
+			statusItems.value.forEach(item => {
+				const field = form[item.key];
+				if (!field) return;
 
-				field.value = matched ? matched.value : resolveStatusDefault();
+				const rawValue = isArray(field.value) ? field.value[0] : field.value;
+				const matched = item.options.find(option => option.value === rawValue);
+
+				field.value = matched ? matched.value : resolveStatusDefault(item);
 				field.type = STATUS_ITEM_TYPE;
-				field.condition = status.condition || status.defaultCondition || "equal";
-			}
+				field.condition = item.config.condition || item.config.defaultCondition || "equal";
+			});
 
 			state.queryForm = form;
 			state.sortColumns = orderBy(sortColumns, ["sortOrder"], ["desc"]);
@@ -743,17 +846,18 @@ export default defineComponent({
 			{ immediate: true }
 		);
 
-		// 状态配置从无到有、或 key / 默认值变化时重建表单；仅计数变化不触发
+		// 状态配置增减、或 key / 默认值 / 条件变化时重建表单；仅计数变化不触发
 		watch(
-			() => [
-				!!statusConfig.value,
-				statusKey.value,
-				// 函数式 defaultValue 每次父组件渲染都会是新函数，不能作为重建依据
-				isFunction(statusConfig.value?.defaultValue)
-					? undefined
-					: statusConfig.value?.defaultValue,
-				statusConfig.value?.condition,
-			],
+			() =>
+				statusConfigs.value
+					.map((config, index) =>
+						JSON.stringify([
+							getStatusKey(config, index),
+							isFunction(config?.defaultValue) ? undefined : config?.defaultValue,
+							config?.condition,
+						])
+					)
+					.join("|"),
 			() => {
 				autoQueryReady = false;
 				init();
@@ -766,15 +870,27 @@ export default defineComponent({
 		);
 
 		// span 变化（配置调整或容器列数变化）后重新计算折叠
-		watch(statusSpan, () => nextTick(() => scheduleOverflowUpdate()));
+		watch(
+			() => statusItems.value.map(item => `${item.key}:${item.span}`).join("|"),
+			() => nextTick(() => scheduleOverflowUpdate())
+		);
 
-		// 选项文案或计数变化会改变状态栏宽度，重新折算占用的整列数
+		// 选项文案或计数变化会改变状态栏宽度，重新折算占用的整列数与首行排布
 		watch(
 			() =>
-				statusOptions.value
-					.map(option => `${option.label}:${option.count ?? ""}`)
+				statusItems.value
+					.map(
+						item =>
+							`${item.key}:${item.options
+								.map(option => `${option.label}:${option.count ?? ""}`)
+								.join(",")}`
+					)
 					.join("|"),
-			() => nextTick(() => measureStatusSpan())
+			() =>
+				nextTick(() => {
+					measureStatusSpans();
+					scheduleOverflowUpdate();
+				})
 		);
 
 		const onSearch = () => {
@@ -789,20 +905,18 @@ export default defineComponent({
 			);
 			emit("search", payload);
 
-			// 状态本身不参与计数，requestStatusCounts 内部会剔除 status 再比较签名
+			// 各自的状态不参与各自计数，requestStatusCounts 内部会剔除对应 key 再比较签名
 			requestStatusCounts(payload.newbieQuery, false);
 		};
 
-		const onStatusChange = value => {
-			if (!statusConfig.value) return;
-
-			const field = state.queryForm[statusKey.value];
+		const onStatusChange = (item, value) => {
+			const field = state.queryForm[item.key];
 			if (!field) return;
 
 			field.value = value;
 
 			// 点击状态即搜索；关闭后回退到 autoQuery / 手动搜索
-			if (statusConfig.value.immediate === false) return;
+			if (item.config.immediate === false) return;
 
 			suppressAutoQuery = true;
 			clearAutoQueryTimer();
@@ -828,9 +942,64 @@ export default defineComponent({
 			init();
 		};
 
-		const onToggleMore = () => {
-			state.isFormExpanded = !state.isFormExpanded;
+		const firstRowCount = ref(2);
+		const overflowPhase = ref("collapsed");
+		const OVERFLOW_TRANSITION_MS = 260;
+		let overflowTimer = null;
+
+		const clearOverflowTimer = () => {
+			if (overflowTimer) {
+				clearTimeout(overflowTimer);
+				overflowTimer = null;
+			}
+		};
+
+		const finishOverflowTransition = () => {
+			clearOverflowTimer();
+			overflowPhase.value = state.isFormExpanded ? "expanded" : "collapsed";
+		};
+
+		const onOverflowTransitionEnd = event => {
+			if (event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") {
+				return;
+			}
+			finishOverflowTransition();
+		};
+
+		const setFormExpanded = expanded => {
+			if (state.isFormExpanded === expanded) return;
+			clearOverflowTimer();
+			state.isFormExpanded = expanded;
+
+			if (!expanded) {
+				state.fieldColumns.forEach((item, index) => {
+					if (index >= firstRowCount.value && searchState[item.key]?.showPanel) {
+						searchState[item.key].showPanel = false;
+					}
+				});
+			}
+
+			const reducedMotion =
+				typeof window !== "undefined" &&
+				window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+			if (reducedMotion) {
+				overflowPhase.value = expanded ? "expanded" : "collapsed";
+			} else {
+				overflowPhase.value = "animating";
+				overflowTimer = setTimeout(finishOverflowTransition, OVERFLOW_TRANSITION_MS + 60);
+			}
+
 			nextTick(() => updateOverflow());
+		};
+
+		const onToggleMore = () => setFormExpanded(!state.isFormExpanded);
+
+		const onSearchClick = () => {
+			if (state.isFormExpanded) {
+				setFormExpanded(false);
+			}
+			onSearch();
 		};
 
 		/********** 折叠逻辑（基于容器宽度测量） **********/
@@ -849,25 +1018,107 @@ export default defineComponent({
 				);
 			}
 
-			// 折叠时只显示首行：状态栏和操作区各占若干列，剩余列放搜索项
-			let firstRowCount;
-			if (columnCount.value <= ACTION_COLUMNS) {
-				// 窄屏时状态栏独占首行，搜索项从下一行开始，仍显示一整行
-				firstRowCount = columnCount.value;
-			} else if (operationSameRow.value) {
-				const available = columnCount.value - ACTION_COLUMNS - statusSpan.value;
-				// 首行被状态栏 + 操作区占满时，搜索项从下一行开始，仍显示一整行
-				firstRowCount = available > 0 ? available : columnCount.value;
+			// 折叠时只显示首行：无状态栏走纯网格，有状态栏优先把分段组、适配的搜索项和操作区放同一首行
+			let nextFirstRowCount;
+			if (!statusItems.value.length) {
+				topRowFieldCount.value = 0;
+				nextFirstRowCount =
+					columnCount.value <= ACTION_COLUMNS
+						? columnCount.value
+						: columnCount.value - ACTION_COLUMNS;
 			} else {
-				// 操作区落到搜索项下方，首行只扣除状态栏
-				const available = columnCount.value - statusSpan.value;
-				// 状态栏独占首行时，搜索项从下一行开始，仍显示一整行
-				firstRowCount = available > 0 ? available : columnCount.value;
+				const statusGroupWidth = statusGroupRef.value?.getBoundingClientRect?.().width || 0;
+				const measuredOpWidth =
+					container.querySelector(".newbie-search-operation")?.getBoundingClientRect?.()
+						.width || 0;
+
+				if (containerWidth > 0 && statusGroupWidth > 0) {
+					const toggleWidth =
+						container.querySelector(".newbie-search-toggle")?.getBoundingClientRect?.()
+							.width || 0;
+					const hasToggleNow = state.overflowCount > 0 || state.isFormExpanded;
+					// 把操作区拆成“不含展开按钮”和“含展开按钮”两种固定宽度，消除按钮显隐引发的来回抖动
+					const baseOpWidth =
+						measuredOpWidth > 0
+							? Math.max(
+									0,
+									measuredOpWidth -
+										(hasToggleNow && toggleWidth > 0 ? toggleWidth + 8 : 0)
+								)
+							: 160;
+					const withToggleOpWidth =
+						baseOpWidth + (toggleWidth > 0 ? toggleWidth + 8 : 116);
+
+					const remainingWithoutToggle =
+						containerWidth - statusGroupWidth - baseOpWidth - gap * 2;
+					const fitAllWithoutToggle =
+						remainingWithoutToggle >= MIN_ITEM_WIDTH
+							? Math.floor((remainingWithoutToggle + gap) / (MIN_ITEM_WIDTH + gap))
+							: 0;
+
+					if (
+						state.fieldColumns.length > 0 &&
+						fitAllWithoutToggle >= state.fieldColumns.length
+					) {
+						statusOperationSameRow.value = true;
+						topRowFieldCount.value = state.fieldColumns.length;
+						nextFirstRowCount = state.fieldColumns.length;
+					} else {
+						const needsToggleOnFallbackRow =
+							state.fieldColumns.length > columnCount.value;
+						const rowOpWidth = needsToggleOnFallbackRow
+							? withToggleOpWidth
+							: baseOpWidth;
+						const canFitOp = statusGroupWidth + gap + rowOpWidth <= containerWidth;
+						statusOperationSameRow.value = canFitOp;
+
+						if (canFitOp) {
+							const remainingWithToggle =
+								containerWidth - statusGroupWidth - withToggleOpWidth - gap * 2;
+							const fitCount =
+								remainingWithToggle >= MIN_ITEM_WIDTH
+									? Math.floor(
+											(remainingWithToggle + gap) / (MIN_ITEM_WIDTH + gap)
+										)
+									: 0;
+							topRowFieldCount.value = fitCount;
+							nextFirstRowCount = fitCount > 0 ? fitCount : columnCount.value;
+						} else {
+							topRowFieldCount.value = 0;
+							nextFirstRowCount = columnCount.value;
+						}
+					}
+				} else {
+					const canFitOp =
+						columnCount.value > ACTION_COLUMNS &&
+						statusLayout.value.rowCount === 1 &&
+						statusLayout.value.lastRowUsed + ACTION_COLUMNS <= columnCount.value;
+					statusOperationSameRow.value = canFitOp;
+
+					if (canFitOp) {
+						const available =
+							columnCount.value - ACTION_COLUMNS - statusLayout.value.lastRowUsed;
+						topRowFieldCount.value = available > 0 ? available : 0;
+						nextFirstRowCount = available > 0 ? available : columnCount.value;
+					} else {
+						topRowFieldCount.value = 0;
+						nextFirstRowCount = columnCount.value;
+					}
+				}
 			}
+
+			firstRowCount.value = nextFirstRowCount;
+
+			if (nextFirstRowCount >= state.fieldColumns.length && state.isFormExpanded) {
+				state.isFormExpanded = false;
+				clearOverflowTimer();
+				overflowPhase.value = "collapsed";
+			}
+
 			// 有状态栏时首行可能被状态栏 + 操作区占满，此时搜索项从下一行开始显示整行
 			const visibleCount = state.isFormExpanded
 				? state.fieldColumns.length
-				: firstRowCount;
+				: nextFirstRowCount;
 			state.overflowCount = Math.max(0, state.fieldColumns.length - visibleCount);
 
 			// 逐条设置 item 的 hidden 状态
@@ -882,7 +1133,7 @@ export default defineComponent({
 				}
 			});
 
-			measureStatusSpan();
+			measureStatusSpans();
 		};
 
 		let resizeObserver = null;
@@ -933,9 +1184,17 @@ export default defineComponent({
 			updateOverflow();
 			scheduleOverflowUpdate();
 
-			// 容器宽度变化时重新计算列数（侧边栏收放、窗口缩放等）
+			// 容器宽度变化时重新计算列数（仅监听宽度变化，避免高度变动引发抖动循环）
 			if (typeof ResizeObserver !== "undefined" && formWrapperRef.value) {
-				resizeObserver = new ResizeObserver(() => scheduleOverflowUpdate());
+				let lastObservedWidth = Math.round(
+					formWrapperRef.value.getBoundingClientRect().width
+				);
+				resizeObserver = new ResizeObserver(entries => {
+					const nextWidth = Math.round(entries[0]?.contentRect?.width ?? 0);
+					if (nextWidth === lastObservedWidth) return;
+					lastObservedWidth = nextWidth;
+					scheduleOverflowUpdate();
+				});
 				resizeObserver.observe(formWrapperRef.value);
 			}
 
@@ -1036,24 +1295,24 @@ export default defineComponent({
 			});
 
 			// 状态分段：选中“全部”时不参与查询，其余按等值条件输出
-			const config = statusConfig.value;
-			if (config && statusOptions.value.length) {
-				const field = state.queryForm[statusKey.value];
+			statusItems.value.forEach(item => {
+				const field = state.queryForm[item.key];
 				const value = isArray(field?.value) ? field.value[0] : field?.value;
 
 				if (
 					!isNull(value) &&
 					!isUndefined(value) &&
 					value !== "" &&
-					value !== statusAllValue.value
+					value !== item.allValue
 				) {
-					form[statusKey.value] = {
-						condition: config.condition || config.defaultCondition || "equal",
-						type: config.queryType || "select",
+					form[item.key] = {
+						condition:
+							item.config.condition || item.config.defaultCondition || "equal",
+						type: item.config.queryType || "select",
 						value,
 					};
 				}
-			}
+			});
 
 			return form;
 		};
@@ -1133,8 +1392,31 @@ export default defineComponent({
 
 		/********** render **********/
 
-		const searchElems = () => {
-			return state.fieldColumns.map(item =>
+		const topRowFieldColumns = computed(() => {
+			if (!statusItems.value.length || topRowFieldCount.value <= 0) return [];
+			return state.fieldColumns.slice(0, topRowFieldCount.value);
+		});
+
+		const primaryFieldColumns = computed(() => {
+			const topCount = topRowFieldColumns.value.length;
+			return state.fieldColumns.filter(
+				(item, index) =>
+					index >= topCount &&
+					(index < firstRowCount.value ||
+						(!state.isFormExpanded && searchState[item.key]?.showPanel))
+			);
+		});
+
+		const overflowFieldColumns = computed(() =>
+			state.fieldColumns.filter(
+				(item, index) =>
+					index >= firstRowCount.value &&
+					!(!state.isFormExpanded && searchState[item.key]?.showPanel)
+			)
+		);
+
+		const renderSearchElems = items => {
+			return items.map(item =>
 				createSearchItem(item, state.queryForm, searchState[item.key], {
 					props,
 					slots,
@@ -1143,48 +1425,53 @@ export default defineComponent({
 			);
 		};
 
-		const statusElem = () => {
-			const config = statusConfig.value;
-			if (!config || !statusOptions.value.length) return null;
+		const statusElems = () => {
+			if (!statusItems.value.length) return null;
 
-			const isRound = statusShape.value === "round";
+			return statusItems.value.map(item => {
+				const { key, config, shape, options } = item;
+				const isRound = shape === "round";
+				const hover = getStatusHover(key);
+				const isLoading = Boolean(state.statusCountsLoading[key]);
 
-			return (
-				<div
-					class={`newbie-search-status${state.statusCountsLoading ? " is-loading" : ""}`}
-					style={statusStyle.value}
-					ref={statusRef}
-					role={"group"}
-					aria-label={config.title}
-				>
+				return (
 					<div
-						ref={statusTrackRef}
-						class={`newbie-search-status-track${isRound ? " is-round" : ""}`}
-						onPointerover={onStatusPointerOver}
-						onPointerleave={hideStatusHover}
-						onFocusin={onStatusFocusIn}
-						onFocusout={onStatusFocusOut}
+						key={key}
+						data-status-key={key}
+						class={`newbie-search-status${isLoading ? " is-loading" : ""}`}
+						ref={el => setStatusRef(key, el)}
+						role={"group"}
+						aria-label={config.title}
 					>
 						<div
-							aria-hidden={"true"}
-							class={`newbie-search-status-hover${isRound ? " is-round" : ""}${statusHover.visible ? " is-visible" : ""}${statusHover.animated ? " is-animated" : ""}`}
-							style={{
-								width: `${statusHover.width}px`,
-								height: `${statusHover.height}px`,
-								transform: `translate3d(${statusHover.left}px, ${statusHover.top}px, 0)`,
-							}}
-						/>
-						<Segmented
-							shape={statusShape.value}
-							{...config.inputProps}
-							value={statusValue.value}
-							options={statusOptions.value}
-							onChange={onStatusChange}
-							labelRender={renderStatusLabel}
-						/>
+							ref={el => setStatusTrackRef(key, el)}
+							class={`newbie-search-status-track${isRound ? " is-round" : ""}`}
+							onPointerover={event => onStatusPointerOver(key, event)}
+							onPointerleave={() => hideStatusHover(key)}
+							onFocusin={event => onStatusFocusIn(key, event)}
+							onFocusout={event => onStatusFocusOut(key, event)}
+						>
+							<div
+								aria-hidden={"true"}
+								class={`newbie-search-status-hover${isRound ? " is-round" : ""}${hover.visible ? " is-visible" : ""}${hover.animated ? " is-animated" : ""}`}
+								style={{
+									width: `${hover.width}px`,
+									height: `${hover.height}px`,
+									transform: `translate3d(${hover.left}px, ${hover.top}px, 0)`,
+								}}
+							/>
+							<Segmented
+								shape={shape}
+								{...config.inputProps}
+								value={getStatusValue(key)}
+								options={options}
+								onChange={value => onStatusChange(item, value)}
+								labelRender={option => renderStatusLabel(config, option)}
+							/>
+						</div>
 					</div>
-				</div>
-			);
+				);
+			});
 		};
 
 		const expandElems = () =>
@@ -1222,6 +1509,71 @@ export default defineComponent({
 						? "99+"
 						: state.overflowCount;
 
+			const renderOperation = inline => (
+				<Space
+					class={"newbie-search-operation"}
+					style={inline ? undefined : operationStyle.value}
+				>
+					{() => [
+						state.overflowCount > 0 || state.isFormExpanded ? (
+							<Tooltip
+								title={toggleTooltip}
+								classes={{ root: "newbie-search-tooltip" }}
+								mouseEnterDelay={0.35}
+							>
+								{() => (
+									<Button
+										type={"text"}
+										class={toggleClass}
+										aria-expanded={state.isFormExpanded}
+										onClick={onToggleMore}
+									>
+										{() => (
+											<span class={"newbie-search-toggle-content"}>
+												<span class={"newbie-search-toggle-text"}>
+													{toggleLabel}
+												</span>
+												{toggleCount === null ? null : (
+													<span class={"newbie-search-toggle-count"}>
+														{toggleCount}
+													</span>
+												)}
+												<DownOutlined class={"newbie-search-toggle-icon"} />
+											</span>
+										)}
+									</Button>
+								)}
+							</Tooltip>
+						) : null,
+						<Tooltip title={useT("search.clear-all-search-items")}>
+							{() => (
+								<Button type={"dashed"} icon={<ClearOutlined />} onClick={onClear}>
+									{() => (props.sortableColumns.length ? "" : useT("common.clear"))}
+								</Button>
+							)}
+						</Tooltip>,
+						props.sortableColumns.length ? (
+							<Tooltip title={useT("search.sort-setting")}>
+								{() => (
+									<Button
+										type={
+											state.sortForm.targetKeys.length ? "primary" : "default"
+										}
+										icon={<OrderedListOutlined />}
+										onClick={() => (state.openSortable = true)}
+									></Button>
+								)}
+							</Tooltip>
+						) : null,
+						<Button type={"primary"} icon={<SearchOutlined />} onClick={onSearchClick}>
+							{() => useT("common.search")}
+						</Button>,
+					]}
+				</Space>
+			);
+
+			const hasStatusRow = statusItems.value.length > 0;
+
 			return (
 				<div class={"newbie-search"}>
 					<div class={"newbie-search-query"}>
@@ -1231,88 +1583,48 @@ export default defineComponent({
 								ref={formWrapperRef}
 								style={queryStyle.value}
 							>
-								{statusElem()}
-								{searchElems()}
-								<Space
-									class={"newbie-search-operation"}
-									style={operationStyle.value}
-								>
-									{() => [
-										state.overflowCount > 0 || state.isFormExpanded ? (
-											<Tooltip
-												title={toggleTooltip}
-												classes={{ root: "newbie-search-tooltip" }}
-												mouseEnterDelay={0.35}
-											>
-												{() => (
-													<Button
-														type={"text"}
-														class={toggleClass}
-														aria-expanded={state.isFormExpanded}
-														onClick={onToggleMore}
-													>
-														{() => (
-															<span class={"newbie-search-toggle-content"}>
-																<span class={"newbie-search-toggle-text"}>
-																	{toggleLabel}
-																</span>
-																{toggleCount === null ? null : (
-																	<span
-																		class={
-																			"newbie-search-toggle-count"
-																		}
-																	>
-																		{toggleCount}
-																	</span>
-																)}
-																<DownOutlined
-																	class={"newbie-search-toggle-icon"}
-																/>
-															</span>
-														)}
-													</Button>
-												)}
-											</Tooltip>
-										) : null,
-										<Tooltip title={useT("search.clear-all-search-items")}>
-											{() => (
-												<Button
-													type={"dashed"}
-													icon={<ClearOutlined />}
-													onClick={onClear}
-												>
-													{() =>
-														props.sortableColumns.length
-															? ""
-															: useT("common.clear")
-													}
-												</Button>
-											)}
-										</Tooltip>,
-										props.sortableColumns.length ? (
-											<Tooltip title={useT("search.sort-setting")}>
-												{() => (
-													<Button
-														type={
-															state.sortForm.targetKeys.length
-																? "primary"
-																: "default"
-														}
-														icon={<OrderedListOutlined />}
-														onClick={() => (state.openSortable = true)}
-													></Button>
-												)}
-											</Tooltip>
-										) : null,
-										<Button
-											type={"primary"}
-											icon={<SearchOutlined />}
-											onClick={onSearch}
+								{hasStatusRow ? (
+									<div
+										class={"newbie-search-top-row"}
+										style={{ columnGap: gapSize.value }}
+									>
+										<div
+											class={"newbie-search-status-group"}
+											ref={statusGroupRef}
 										>
-											{() => useT("common.search")}
-										</Button>,
-									]}
-								</Space>
+											{statusElems()}
+										</div>
+										{topRowFieldColumns.value.length ? (
+											<div
+												class={"newbie-search-top-fields"}
+												style={{ gap: gapSize.value }}
+											>
+												{renderSearchElems(topRowFieldColumns.value)}
+											</div>
+										) : null}
+										{operationSameRow.value ? renderOperation(true) : null}
+									</div>
+								) : null}
+								{renderSearchElems(primaryFieldColumns.value)}
+								{overflowFieldColumns.value.length ? (
+									<div
+										class={`newbie-search-overflow${state.isFormExpanded ? " is-expanded" : ""}${overflowPhase.value === "expanded" ? " is-settled" : ""}${overflowPhase.value === "collapsed" ? " is-collapsed" : ""}`}
+										aria-hidden={!state.isFormExpanded}
+										onTransitionend={onOverflowTransitionEnd}
+									>
+										<div class={"newbie-search-overflow-inner"}>
+											<div
+												class={"newbie-search-overflow-grid"}
+												style={queryStyle.value}
+											>
+												{renderSearchElems(overflowFieldColumns.value)}
+											</div>
+										</div>
+									</div>
+								) : null}
+								{!hasStatusRow || !operationSameRow.value
+									? renderOperation(false)
+									: null}
 							</div>
 						</div>
 					</div>
